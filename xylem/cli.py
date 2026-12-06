@@ -24,6 +24,9 @@ from .hasher.rust_caller import call_rust, time_rust, find_rustc, load_rust
 from .hasher.go_caller import call_go, find_go, load_go, go_values_equal
 from .hasher.languages import describe_languages, admit_source
 from .hasher.zig_caller import call_zig, find_zig, load_zig, zig_values_equal
+from .hasher.js_caller import call_js, find_node, load_js, js_values_equal
+from .hasher.java_caller import call_java, find_java, find_javac, load_java, java_values_equal
+from .hasher.cpp_caller import call_cpp, find_gpp, load_cpp, cpp_values_equal
 
 def generate_content_hash(normalized_code: str) -> str:
     return hashlib.sha256(normalized_code.encode("utf-8")).hexdigest()
@@ -374,6 +377,72 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
         if not name.endswith(".py"):
             if name.endswith(".cases.json"):
                 continue
+            if name.endswith((".cpp", ".cc", ".cxx")):
+                cpp_job = ""
+                cpp_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("// xylem:job "):
+                            cpp_job = text[len("// xylem:job "):].strip()
+                        elif text.startswith("// xylem:function "):
+                            cpp_function = text[len("// xylem:function "):].strip()
+                if not cpp_job or not cpp_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_gpp():
+                    print(f"{name} Refused. g++ is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    cpp_cases = json.load(f)
+                cpp_ok = isinstance(cpp_cases, list) and bool(cpp_cases)
+                if cpp_ok:
+                    try:
+                        load_cpp(path, cpp_function, len(cpp_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        cpp_ok = False
+                for case in cpp_cases if cpp_ok else []:
+                    try:
+                        actual = call_cpp(path, cpp_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        cpp_ok = False
+                        break
+                    if not cpp_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        cpp_ok = False
+                        break
+                if not cpp_ok:
+                    print(f"{name} C++ cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} C++ cases passed.")
+                cpp_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "cpp" and e.get("job") == cpp_job and e.get("function_name") == cpp_function), None)
+                if cpp_match:
+                    print(f"{name} MATCH. Already recorded as {cpp_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", cpp_job, "--language", "cpp", "--function", cpp_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
             if name.endswith(".zig"):
                 zig_job = ""
                 zig_function = ""
@@ -506,6 +575,72 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
                     continue
                 hashed += 1
                 continue
+            if name.endswith(".js"):
+                js_job = ""
+                js_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("// xylem:job "):
+                            js_job = text[len("// xylem:job "):].strip()
+                        elif text.startswith("// xylem:function "):
+                            js_function = text[len("// xylem:function "):].strip()
+                if not js_job or not js_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_node():
+                    print(f"{name} Refused. node is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    js_cases = json.load(f)
+                js_ok = isinstance(js_cases, list) and bool(js_cases)
+                if js_ok:
+                    try:
+                        load_js(path, js_function, len(js_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        js_ok = False
+                for case in js_cases if js_ok else []:
+                    try:
+                        actual = call_js(path, js_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        js_ok = False
+                        break
+                    if not js_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        js_ok = False
+                        break
+                if not js_ok:
+                    print(f"{name} JavaScript cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} JavaScript cases passed.")
+                js_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "javascript" and e.get("job") == js_job and e.get("function_name") == js_function), None)
+                if js_match:
+                    print(f"{name} MATCH. Already recorded as {js_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", js_job, "--language", "javascript", "--function", js_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
             if name.endswith(".rs"):
                 rs_job = ""
                 rs_function = ""
@@ -561,6 +696,72 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
                     continue
                 recorded = subprocess.run(
                     [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", rs_job, "--language", "rust", "--function", rs_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
+            if name.endswith(".java"):
+                java_job = ""
+                java_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("// xylem:job "):
+                            java_job = text[len("// xylem:job "):].strip()
+                        elif text.startswith("// xylem:function "):
+                            java_function = text[len("// xylem:function "):].strip()
+                if not java_job or not java_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_javac() or not find_java():
+                    print(f"{name} Refused. javac or java is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    java_cases = json.load(f)
+                java_ok = isinstance(java_cases, list) and bool(java_cases)
+                if java_ok:
+                    try:
+                        load_java(path, java_function, len(java_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        java_ok = False
+                for case in java_cases if java_ok else []:
+                    try:
+                        actual = call_java(path, java_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        java_ok = False
+                        break
+                    if not java_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        java_ok = False
+                        break
+                if not java_ok:
+                    print(f"{name} Java cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Java cases passed.")
+                java_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "java" and e.get("job") == java_job and e.get("function_name") == java_function), None)
+                if java_match:
+                    print(f"{name} MATCH. Already recorded as {java_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", java_job, "--language", "java", "--function", java_function],
                     capture_output=True,
                     text=True,
                 )

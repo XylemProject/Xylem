@@ -1,0 +1,239 @@
+import hashlib
+import os
+import stat
+import subprocess
+import time
+
+# C++ builds a shared library with g++ (or clang++) and loads it through ctypes,
+# like C. The function must be declared `extern "C"` so its symbol is not
+# name-mangled. Types follow the C caller exactly: no marker means int args and
+# an int return; `// xylem:signature double(double, double)` selects double;
+# `// xylem:returns optional_bool` selects the int tri-state (1 true, 0 false,
+# -1 None). Those markers, and the encode/decode helpers, are shared with
+# c_caller.py so C and C++ cannot drift on numeric semantics. Build flags,
+# caches, and the toolchain are C++'s own.
+from .c_caller import (
+    _SIGNATURE_RE,
+    _arg_encoder,
+    _ctype,
+    _encode_arg,
+    _normalize_c_type,
+    _optional_bool_in_text,
+    _result_decoder,
+    c_values_equal,
+)
+
+_loaded = {}
+_source_meta = {}
+_resolve_cache = {}
+_call_cache = {}
+_gpp_name = None
+
+_CPP_OPT = "-O2"
+_CPP_STD = "c++17"
+
+
+def _link_flags():
+    """Same portable export flag as c_caller.py.
+
+    On Windows (MinGW) libstdc++ and libgcc are linked statically: Python 3.8+
+    does not search PATH for a DLL's dependencies, so a g++ DLL that needs
+    libstdc++-6.dll would fail to load from ctypes. Elsewhere, -fPIC keeps the
+    shared object position independent.
+    """
+    if os.name == "nt":
+        return ["-static-libstdc++", "-static-libgcc", "-Wl,--export-dynamic"]
+    return ["-fPIC", "-Wl,--export-dynamic"]
+
+
+def _resolve_path(source_file: str) -> str:
+    cwd = os.getcwd()
+    key = (source_file, cwd)
+    cached = _resolve_cache.get(key)
+    if cached is not None:
+        return cached
+    resolved = os.path.abspath(source_file)
+    _resolve_cache[key] = resolved
+    return resolved
+
+
+def _file_ident(path: str):
+    st = os.stat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise FileNotFoundError(f"C++ source not found: {path}")
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _cached_source(resolved: str, ident=None):
+    """Return (text, digest) for a source file, cached by (path, mtime_ns, size)."""
+    if ident is None:
+        ident = _file_ident(resolved)
+    hit = _source_meta.get(resolved)
+    if hit is not None and hit[0] == ident:
+        return hit[1], hit[2]
+    with open(resolved, "rb") as handle:
+        data = handle.read()
+    hasher = hashlib.sha256()
+    hasher.update(data)
+    hasher.update(b"\0opt=")
+    hasher.update(_CPP_OPT.encode("ascii"))
+    hasher.update(b"\0std=")
+    hasher.update(_CPP_STD.encode("ascii"))
+    digest = hasher.hexdigest()[:8]
+    text = data.decode("utf-8")
+    _source_meta[resolved] = (ident, text, digest)
+    return text, digest
+
+
+def parse_cpp_signature(text: str, arg_count: int):
+    """Return (return_kind, arg_kinds), using the same markers as C."""
+    parsed = None
+    for line in text.splitlines():
+        match = _SIGNATURE_RE.match(line.strip())
+        if match:
+            parsed = match
+            break
+    if parsed is None:
+        ret_kind, arg_kinds = "int", ["int"] * arg_count
+    else:
+        ret_kind = _normalize_c_type(parsed.group(1))
+        raw_args = parsed.group(2).strip()
+        if not raw_args:
+            arg_kinds = []
+        else:
+            arg_kinds = [_normalize_c_type(part) for part in raw_args.split(",")]
+        if len(arg_kinds) != arg_count:
+            raise RuntimeError(
+                f"C++ signature has {len(arg_kinds)} argument types, but {arg_count} were provided"
+            )
+    if _optional_bool_in_text(text):
+        ret_kind = "optional_bool"
+    return ret_kind, arg_kinds
+
+
+def cpp_values_equal(result, expected) -> bool:
+    """Same as C for primitives: exact for ints and None, tiny float noise allowed."""
+    return c_values_equal(result, expected)
+
+
+def load_cpp(source_file: str, function_name: str, arg_count: int):
+    """Compile once and return a callable. Does not download a compiler."""
+    if not source_file:
+        raise FileNotFoundError(f"C++ source not found: {source_file}")
+    resolved = _resolve_path(source_file)
+    try:
+        ident = _file_ident(resolved)
+    except OSError:
+        raise FileNotFoundError(f"C++ source not found: {source_file}")
+    live_key = (resolved, function_name, arg_count)
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["ident"] == ident:
+        _call_cache[(source_file, function_name, arg_count)] = (resolved, ident, entry["wrapper"])
+        return entry["wrapper"]
+    text, digest = _cached_source(resolved, ident)
+    if entry is not None and entry["digest"] == digest:
+        entry["ident"] = ident
+        _call_cache[(source_file, function_name, arg_count)] = (resolved, ident, entry["wrapper"])
+        return entry["wrapper"]
+    ret_kind, arg_kinds = parse_cpp_signature(text, arg_count)
+    gpp = find_gpp()
+    if not gpp:
+        raise RuntimeError("C++ backend requested, no g++ or clang++ on PATH")
+    build_dir = os.path.join(os.getcwd(), "build")
+    os.makedirs(build_dir, exist_ok=True)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function_name) or "fn"
+    dll_path = os.path.join(build_dir, f"xylem_cpp_{safe}_{digest}.dll")
+    base = [gpp, _CPP_OPT, f"-std={_CPP_STD}", "-shared"]
+    command = base + ["-o", dll_path, source_file] + _link_flags()
+    built = subprocess.run(command, capture_output=True, text=True)
+    if built.returncode != 0:
+        # Windows may lock a prior DLL; fall back to a unique output path.
+        dll_path = os.path.join(build_dir, f"xylem_cpp_{safe}_{digest}_{os.getpid()}.dll")
+        command = base + ["-o", dll_path, source_file] + _link_flags()
+        built = subprocess.run(command, capture_output=True, text=True)
+        if built.returncode != 0:
+            raise RuntimeError(built.stderr.strip() or "C++ compile failed")
+    import ctypes
+    lib = ctypes.CDLL(dll_path)
+    try:
+        raw_fn = getattr(lib, function_name)
+    except AttributeError:
+        raise RuntimeError(
+            f'C++ symbol {function_name} not exported; declare it extern "C"'
+        )
+    raw_fn.restype = _ctype(ret_kind)
+    raw_fn.argtypes = [_ctype(kind) for kind in arg_kinds]
+    encoders = [_arg_encoder(kind) for kind in arg_kinds]
+    decoder = _result_decoder(ret_kind)
+
+    def wrapper(*args, _fn=raw_fn, _encoders=encoders, _decoder=decoder):
+        encoded = [encode(item) for encode, item in zip(_encoders, args)]
+        return _decoder(_fn(*encoded))
+
+    _loaded[live_key] = {
+        "ident": ident,
+        "digest": digest,
+        "wrapper": wrapper,
+        "raw_fn": raw_fn,
+        "ret_kind": ret_kind,
+        "arg_kinds": arg_kinds,
+    }
+    _call_cache[(source_file, function_name, arg_count)] = (resolved, ident, wrapper)
+    return wrapper
+
+
+def call_cpp(source_file: str, function_name: str, args: list):
+    arg_count = len(args)
+    hit = _call_cache.get((source_file, function_name, arg_count))
+    if hit is not None:
+        resolved, ident, wrapper = hit
+        try:
+            current = _file_ident(resolved)
+        except OSError:
+            current = None
+        if current == ident:
+            return wrapper(*args)
+    fn = load_cpp(source_file, function_name, arg_count)
+    return fn(*args)
+
+
+def time_cpp(source_file: str, function_name: str, cases: list):
+    """Time calls only. Compile happens once and is not included.
+
+    Matches time_c: encode arguments once, then time the raw ctypes function.
+    """
+    if not cases:
+        return None
+    arg_count = len(cases[0].get("args") or [])
+    load_cpp(source_file, function_name, arg_count)
+    entry = _loaded[(_resolve_path(source_file), function_name, arg_count)]
+    raw_fn = entry["raw_fn"]
+    arg_kinds = entry["arg_kinds"]
+    prepared = []
+    for case in cases:
+        args = case.get("args") or []
+        prepared.append([_encode_arg(item, kind) for item, kind in zip(args, arg_kinds)])
+    for args in prepared:
+        raw_fn(*args)
+    loops = 300
+    start = time.perf_counter()
+    for _ in range(loops):
+        for args in prepared:
+            raw_fn(*args)
+    elapsed = time.perf_counter() - start
+    return round((elapsed / (loops * max(len(prepared), 1))) * 1_000_000, 3)
+
+
+def find_gpp():
+    global _gpp_name
+    if _gpp_name:
+        return _gpp_name
+    for name in ("g++", "clang++"):
+        try:
+            found = subprocess.run([name, "--version"], capture_output=True, text=True)
+        except FileNotFoundError:
+            continue
+        if found.returncode == 0:
+            _gpp_name = name
+            return name
+    return ""

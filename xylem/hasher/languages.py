@@ -9,6 +9,9 @@ LANGUAGES = [
     {"language": "rust", "extensions": [".rs"], "tools": ["rustc"], "loader": True},
     {"language": "go", "extensions": [".go"], "tools": ["go"], "loader": True},
     {"language": "zig", "extensions": [".zig"], "tools": ["zig"], "loader": True},
+    {"language": "javascript", "extensions": [".js"], "tools": ["node"], "loader": True},
+    {"language": "java", "extensions": [".java"], "tools": ["javac"], "loader": True},
+    {"language": "cpp", "extensions": [".cpp", ".cc", ".cxx"], "tools": ["g++", "clang++"], "loader": True},
 ]
 
 
