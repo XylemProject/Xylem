@@ -239,12 +239,12 @@ def load_c(source_file: str, function_name: str, arg_count: int):
     os.makedirs(build_dir, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function_name) or "fn"
     dll_path = os.path.join(build_dir, f"xylem_c_{safe}_{digest}.dll")
-    command = [gcc, _C_OPT, "-shared", "-o", dll_path, source_file, "-Wl,--export-all-symbols"]
+    command = [gcc, _C_OPT, "-shared", "-o", dll_path, source_file, "-Wl,--export-dynamic"]
     built = subprocess.run(command, capture_output=True, text=True)
     if built.returncode != 0:
         # Windows may lock a prior DLL; fall back to a unique output path.
         dll_path = os.path.join(build_dir, f"xylem_c_{safe}_{digest}_{os.getpid()}.dll")
-        command = [gcc, _C_OPT, "-shared", "-o", dll_path, source_file, "-Wl,--export-all-symbols"]
+        command = [gcc, _C_OPT, "-shared", "-o", dll_path, source_file, "-Wl,--export-dynamic"]
         built = subprocess.run(command, capture_output=True, text=True)
         if built.returncode != 0:
             raise RuntimeError(built.stderr.strip() or "C compile failed")
