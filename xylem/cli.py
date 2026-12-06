@@ -355,12 +355,13 @@ def set_category(short_id: str, category: str):
     print(f"Name: {data.get('hierarchical_name', '')}")
     print("Hash unchanged.")
 
-def _hash_dir_external_file(backend, name: str, path: str):
+def _hash_dir_external_file(backend, name: str, path: str, shelf: str):
     """hash-dir for one non-Python file, through its backend.
 
-    This is the flow every per-language branch except C's used, unchanged:
-    markers, then cases file, then toolchain, then load + cases, then MATCH
-    check, then record-external. Returns (hashed, skipped, failed, refused) to add.
+    This is the flow every per-language branch except C's used: markers, then
+    cases file, then toolchain, then load + cases, then MATCH check, then
+    record-external. A file whose cases fail is shelved to library/_untested/,
+    the same as C and Python. Returns (hashed, skipped, failed, refused) to add.
     """
     header = backend.admit_source(path)
     if header is None:
@@ -396,6 +397,12 @@ def _hash_dir_external_file(backend, name: str, path: str):
             break
     if not file_ok:
         print(f"{name} {backend.display_name} cases failed.")
+        ext = next(e for e in backend.dispatch_extensions() if name.endswith(e))
+        with open(path, "r", encoding="utf-8") as f:
+            short = generate_content_hash(f.read())[:16]
+        shutil.copyfile(path, os.path.join(shelf, short + ext))
+        shutil.copyfile(header["cases"], os.path.join(shelf, short + ext + ".cases.json"))
+        print(f"{name} Untested. Saved to shelf.")
         return 0, 0, 1, 0
     print(f"{name} {backend.display_name} cases passed.")
     file_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == backend.language and e.get("job") == file_job and e.get("function_name") == file_function), None)
@@ -502,7 +509,7 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
             if backend.hash_dir_flow == "c":
                 counts = _hash_dir_c_file(backend, name, path, shelf)
             else:
-                counts = _hash_dir_external_file(backend, name, path)
+                counts = _hash_dir_external_file(backend, name, path, shelf)
             hashed += counts[0]
             skipped += counts[1]
             failed += counts[2]

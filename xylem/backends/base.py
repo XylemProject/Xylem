@@ -76,7 +76,7 @@ class BackendAdapter:
     hash_dir_extensions: Optional[tuple] = None   # suffixes hash-dir dispatches on (case-sensitive); None = source_extensions
     display_name: str = ""                 # "{name} <display_name> cases passed."
     missing_tool_message: str = ""         # "{name} Refused. <missing_tool_message>"
-    hash_dir_flow: str = "standard"        # "standard", or "c" for C's older flow (shelves failures)
+    hash_dir_flow: str = "standard"        # "standard", or "c" for C's older flow (both shelve failures)
 
     def dispatch_extensions(self) -> tuple:
         if self.hash_dir_extensions is None:

@@ -2,7 +2,8 @@
 
 C keeps its own hash-dir flow (hash_dir_flow = "c"): it prints "--- <name>"
 before the gcc check, calls the handle returned by load_c directly, and
-shelves failing sources to library/_untested/. C owns ".h" for `languages`,
+uses its own failure wording. (Every backend shelves failing sources to
+library/_untested/; C's flow did it first.) C owns ".h" for `languages`,
 but hash-dir only ever dispatched ".c", so hash_dir_extensions stays (".c",).
 
 The caller module stays the source of truth; every method delegates.
