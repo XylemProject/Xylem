@@ -15,6 +15,9 @@ LANGUAGES = [
     {"language": "kotlin", "extensions": [".kt", ".kts"], "tools": ["kotlinc"], "loader": True},
     {"language": "csharp", "extensions": [".cs"], "tools": ["dotnet"], "loader": True},
     {"language": "lua", "extensions": [".lua"], "tools": ["lua", "lua5.4", "lua54", "lua5.3", "lua53"], "loader": True},
+    {"language": "typescript", "extensions": [".ts"], "tools": ["deno"], "loader": True},
+    {"language": "ruby", "extensions": [".rb"], "tools": ["ruby"], "loader": True},
+    {"language": "julia", "extensions": [".jl"], "tools": ["julia"], "loader": True},
 ]
 
 
