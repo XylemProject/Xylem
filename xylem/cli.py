@@ -21,7 +21,9 @@ from .hasher.library import save_hash, save_external, list_hashes, get_by_short_
 from .hasher.categorize import guess_category
 from .hasher.c_caller import call_c, time_c, find_gcc, load_c, c_values_equal
 from .hasher.rust_caller import call_rust, time_rust, find_rustc, load_rust
+from .hasher.go_caller import call_go, find_go, load_go, go_values_equal
 from .hasher.languages import describe_languages, admit_source
+from .hasher.zig_caller import call_zig, find_zig, load_zig, zig_values_equal
 
 def generate_content_hash(normalized_code: str) -> str:
     return hashlib.sha256(normalized_code.encode("utf-8")).hexdigest()
@@ -390,9 +392,53 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
                 if not os.path.isfile(path + ".cases.json"):
                     skipped += 1
                     continue
-                print(f"{name} Zig loader not implemented yet.")
-                failed += 1
-                refused += 1
+                if not find_zig():
+                    print(f"{name} Refused. zig is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    zig_cases = json.load(f)
+                zig_ok = isinstance(zig_cases, list) and bool(zig_cases)
+                if zig_ok:
+                    try:
+                        load_zig(path, zig_function, len(zig_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        zig_ok = False
+                for case in zig_cases if zig_ok else []:
+                    try:
+                        actual = call_zig(path, zig_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        zig_ok = False
+                        break
+                    if not zig_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        zig_ok = False
+                        break
+                if not zig_ok:
+                    print(f"{name} Zig cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Zig cases passed.")
+                zig_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "zig" and e.get("job") == zig_job and e.get("function_name") == zig_function), None)
+                if zig_match:
+                    print(f"{name} MATCH. Already recorded as {zig_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", zig_job, "--language", "zig", "--function", zig_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
                 continue
             if name.endswith(".go"):
                 go_job = ""
@@ -412,9 +458,53 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
                 if not os.path.isfile(path + ".cases.json"):
                     skipped += 1
                     continue
-                print(f"{name} Go loader not implemented yet.")
-                failed += 1
-                refused += 1
+                if not find_go():
+                    print(f"{name} Refused. go is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    go_cases = json.load(f)
+                go_ok = isinstance(go_cases, list) and bool(go_cases)
+                if go_ok:
+                    try:
+                        load_go(path, go_function, len(go_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        go_ok = False
+                for case in go_cases if go_ok else []:
+                    try:
+                        actual = call_go(path, go_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        go_ok = False
+                        break
+                    if not go_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        go_ok = False
+                        break
+                if not go_ok:
+                    print(f"{name} Go cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Go cases passed.")
+                go_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "go" and e.get("job") == go_job and e.get("function_name") == go_function), None)
+                if go_match:
+                    print(f"{name} MATCH. Already recorded as {go_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", go_job, "--language", "go", "--function", go_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
                 continue
             if name.endswith(".rs"):
                 rs_job = ""
