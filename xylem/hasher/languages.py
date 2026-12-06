@@ -12,6 +12,9 @@ LANGUAGES = [
     {"language": "javascript", "extensions": [".js"], "tools": ["node"], "loader": True},
     {"language": "java", "extensions": [".java"], "tools": ["javac"], "loader": True},
     {"language": "cpp", "extensions": [".cpp", ".cc", ".cxx"], "tools": ["g++", "clang++"], "loader": True},
+    {"language": "kotlin", "extensions": [".kt", ".kts"], "tools": ["kotlinc"], "loader": True},
+    {"language": "csharp", "extensions": [".cs"], "tools": ["dotnet"], "loader": True},
+    {"language": "lua", "extensions": [".lua"], "tools": ["lua", "lua5.4", "lua54", "lua5.3", "lua53"], "loader": True},
 ]
 
 
