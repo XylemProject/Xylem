@@ -18,6 +18,9 @@ LANGUAGES = [
     {"language": "typescript", "extensions": [".ts"], "tools": ["deno"], "loader": True},
     {"language": "ruby", "extensions": [".rb"], "tools": ["ruby"], "loader": True},
     {"language": "julia", "extensions": [".jl"], "tools": ["julia"], "loader": True},
+    {"language": "elixir", "extensions": [".ex", ".exs"], "tools": ["elixir"], "loader": True},
+    {"language": "nim", "extensions": [".nim"], "tools": ["nim"], "loader": True},
+    {"language": "dart", "extensions": [".dart"], "tools": ["dart"], "loader": True},
 ]
 
 

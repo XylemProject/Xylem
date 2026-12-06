@@ -33,6 +33,9 @@ from .hasher.lua_caller import call_lua, find_lua, load_lua, lua_values_equal
 from .hasher.ts_caller import call_ts, find_deno, load_ts, ts_values_equal
 from .hasher.ruby_caller import call_ruby, find_ruby, load_ruby, ruby_values_equal
 from .hasher.julia_caller import call_julia, find_julia, load_julia, julia_values_equal
+from .hasher.elixir_caller import call_elixir, find_elixir, load_elixir, elixir_values_equal
+from .hasher.nim_caller import call_nim, find_nim, load_nim, nim_values_equal
+from .hasher.dart_caller import call_dart, find_dart, load_dart, dart_values_equal
 
 def generate_content_hash(normalized_code: str) -> str:
     return hashlib.sha256(normalized_code.encode("utf-8")).hexdigest()
@@ -1164,6 +1167,204 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
                     continue
                 recorded = subprocess.run(
                     [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", jl_job, "--language", "julia", "--function", jl_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
+            if name.endswith((".ex", ".exs")):
+                ex_job = ""
+                ex_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("# xylem:job "):
+                            ex_job = text[len("# xylem:job "):].strip()
+                        elif text.startswith("# xylem:function "):
+                            ex_function = text[len("# xylem:function "):].strip()
+                if not ex_job or not ex_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_elixir():
+                    print(f"{name} Refused. elixir is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    ex_cases = json.load(f)
+                ex_ok = isinstance(ex_cases, list) and bool(ex_cases)
+                if ex_ok:
+                    try:
+                        load_elixir(path, ex_function, len(ex_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        ex_ok = False
+                for case in ex_cases if ex_ok else []:
+                    try:
+                        actual = call_elixir(path, ex_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        ex_ok = False
+                        break
+                    if not elixir_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        ex_ok = False
+                        break
+                if not ex_ok:
+                    print(f"{name} Elixir cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Elixir cases passed.")
+                ex_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "elixir" and e.get("job") == ex_job and e.get("function_name") == ex_function), None)
+                if ex_match:
+                    print(f"{name} MATCH. Already recorded as {ex_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", ex_job, "--language", "elixir", "--function", ex_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
+            if name.endswith(".nim"):
+                nim_job = ""
+                nim_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("# xylem:job "):
+                            nim_job = text[len("# xylem:job "):].strip()
+                        elif text.startswith("# xylem:function "):
+                            nim_function = text[len("# xylem:function "):].strip()
+                if not nim_job or not nim_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_nim():
+                    print(f"{name} Refused. nim is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    nim_cases = json.load(f)
+                nim_ok = isinstance(nim_cases, list) and bool(nim_cases)
+                if nim_ok:
+                    try:
+                        load_nim(path, nim_function, len(nim_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        nim_ok = False
+                for case in nim_cases if nim_ok else []:
+                    try:
+                        actual = call_nim(path, nim_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        nim_ok = False
+                        break
+                    if not nim_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        nim_ok = False
+                        break
+                if not nim_ok:
+                    print(f"{name} Nim cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Nim cases passed.")
+                nim_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "nim" and e.get("job") == nim_job and e.get("function_name") == nim_function), None)
+                if nim_match:
+                    print(f"{name} MATCH. Already recorded as {nim_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", nim_job, "--language", "nim", "--function", nim_function],
+                    capture_output=True,
+                    text=True,
+                )
+                print(recorded.stdout, end="")
+                if recorded.returncode != 0:
+                    print(recorded.stderr, end="")
+                    print(f"{name} record-external failed.")
+                    failed += 1
+                    continue
+                hashed += 1
+                continue
+            if name.endswith(".dart"):
+                dart_job = ""
+                dart_function = ""
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        text = line.strip()
+                        if text.startswith("// xylem:job "):
+                            dart_job = text[len("// xylem:job "):].strip()
+                        elif text.startswith("// xylem:function "):
+                            dart_function = text[len("// xylem:function "):].strip()
+                if not dart_job or not dart_function:
+                    print(f"{name} Refused. No xylem:job or xylem:function.")
+                    failed += 1
+                    refused += 1
+                    continue
+                if not os.path.isfile(path + ".cases.json"):
+                    skipped += 1
+                    continue
+                if not find_dart():
+                    print(f"{name} Refused. dart is not on PATH.")
+                    failed += 1
+                    refused += 1
+                    continue
+                with open(path + ".cases.json", "r", encoding="utf-8") as f:
+                    dart_cases = json.load(f)
+                dart_ok = isinstance(dart_cases, list) and bool(dart_cases)
+                if dart_ok:
+                    try:
+                        load_dart(path, dart_function, len(dart_cases[0].get("args") or []))
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        dart_ok = False
+                for case in dart_cases if dart_ok else []:
+                    try:
+                        actual = call_dart(path, dart_function, case.get("args") or [])
+                    except Exception as e:
+                        print(f"Case error: {e}")
+                        dart_ok = False
+                        break
+                    if not dart_values_equal(actual, case.get("expect")):
+                        print(f"Case failed: got {actual}, expected {case.get('expect')}")
+                        dart_ok = False
+                        break
+                if not dart_ok:
+                    print(f"{name} Dart cases failed.")
+                    failed += 1
+                    continue
+                print(f"{name} Dart cases passed.")
+                dart_match = next((e for e in list_hashes() if (e.get("language") or "").lower() == "dart" and e.get("job") == dart_job and e.get("function_name") == dart_function), None)
+                if dart_match:
+                    print(f"{name} MATCH. Already recorded as {dart_match.get('short_id')}.")
+                    skipped += 1
+                    continue
+                recorded = subprocess.run(
+                    [sys.executable, "-m", "xylem.cli", "record-external", path, "--job", dart_job, "--language", "dart", "--function", dart_function],
                     capture_output=True,
                     text=True,
                 )
