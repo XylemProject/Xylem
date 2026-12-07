@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 
+from . import harness_pool
+
 # Elixir runs on the BEAM, which takes ~0.3-0.5 s to boot. For each loaded
 # function, load_elixir writes a small wrapper script (xylem_harness.exs) and
 # starts one `elixir xylem_harness.exs` process. The wrapper compiles the
@@ -402,6 +404,7 @@ class _Harness:
     def __init__(self, elixir: str, script: str, source: str, function_name: str,
                  arg_count: int, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         env = dict(os.environ)
         env["XYLEM_SOURCE"] = source
@@ -419,6 +422,7 @@ class _Harness:
         )
 
     def request(self, lines: list) -> str:
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Elixir harness exited: {self._tail()}")
         try:
@@ -444,6 +448,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 # EOF on stdin ends the wrapper's read loop and the VM halts.
@@ -466,6 +471,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def elixir_values_equal(result, expected) -> bool:
@@ -534,6 +550,7 @@ def load_elixir(source_file: str, function_name: str, arg_count: int):
         handle.write(_HARNESS)
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(elixir, script, resolved, function_name, arg_count, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     try:
         version = harness.request(["version"])
     except RuntimeError:
@@ -541,6 +558,8 @@ def load_elixir(source_file: str, function_name: str, arg_count: int):
         raise
 
     def wrapper(*args, _harness=harness):
+        if harness_pool.evicted(_harness):
+            return call_elixir(source_file, function_name, list(args))
         encoded = [_encode_arg(item) for item in args]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
 

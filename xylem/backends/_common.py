@@ -25,6 +25,7 @@ import math
 import os
 import subprocess
 
+from ..hasher import harness_pool
 from .base import BackendAdapter, Loaded
 
 _UNESCAPE = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
@@ -100,6 +101,7 @@ class PipeHarness:
         self.label = label
         self.noise_prefix = noise_prefix
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
@@ -109,6 +111,7 @@ class PipeHarness:
     def request(self, lines, skip_noise=False):
         """skip_noise: ignore (and log) any stdout line that is not an
         `ok`/`err` reply, for interpreters that print a banner first."""
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"{self.label} harness exited: {self._tail()}")
         try:
@@ -137,6 +140,7 @@ class PipeHarness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -170,6 +174,13 @@ class HarnessBackend(BackendAdapter):
             harness.close()
         self._live.clear()
 
+    def _evict(self, key, harness):
+        """harness_pool callback: drop this harness from the cache, then close it."""
+        hit = self._live.get(key)
+        if hit is not None and hit[2] is harness:
+            del self._live[key]
+        harness.close()
+
     def _reuse(self, resolved, function, arg_count):
         """Returns (key, ident, Loaded or None). A stale or dead harness is closed and dropped."""
         st = os.stat(resolved)
@@ -195,6 +206,7 @@ class HarnessBackend(BackendAdapter):
         label = self.display_name
         log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
         harness = PipeHarness(command, log_path, label, env=env, noise_prefix=noise_prefix)
+        harness_pool.track(harness, lambda: self._evict(key, harness))
         try:
             harness.request(["version"], skip_noise=skip_noise)
         except RuntimeError:
@@ -202,6 +214,9 @@ class HarnessBackend(BackendAdapter):
             raise
 
         def fn(*args, _harness=harness):
+            if harness_pool.evicted(_harness):
+                # Evicted by the pool: reload (one process start) and call that.
+                return self.load(path, function, arg_count).fn(*args)
             encoded = [encode_arg(item, label) for item in args]
             return decode_result(_harness.request(["\t".join(["call"] + encoded)]), label)
 

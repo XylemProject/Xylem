@@ -67,18 +67,21 @@ class PythonBackend(BackendAdapter):
         return loaded(*args)
 
     def time(self, loaded, cases, iterations=300):
-        """Same loop as cli.time_cases, over the given cases."""
+        """Same loop as cli.time_cases, over the given cases, except that every
+        result is kept in a sink, like the other backends' bench loops."""
         if not cases:
             return None
         calls = [(case.get("args") or []) for case in cases]
         fn = loaded.fn
+        sink = None
         for args in calls:
-            fn(*args)
+            sink = fn(*args)
         start = _time.perf_counter()
         for _ in range(iterations):
             for args in calls:
-                fn(*args)
+                sink = fn(*args)
         elapsed = _time.perf_counter() - start
+        del sink
         return round((elapsed / (iterations * max(len(calls), 1))) * 1_000_000, 3)
 
 

@@ -7,6 +7,8 @@ import shutil
 import stat
 import subprocess
 
+from . import harness_pool
+
 from .js_caller import (
     _decode_result,
     _encode_arg,
@@ -230,6 +232,7 @@ class _Harness:
     def __init__(self, deno: str, harness_path: str, source_url: str,
                  shim_url: str, function_name: str, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         env = dict(os.environ)
         env["DENO_NO_UPDATE_CHECK"] = "1"
@@ -246,6 +249,7 @@ class _Harness:
         )
 
     def request(self, payload: dict):
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Deno harness exited: {self._tail()}")
         try:
@@ -271,6 +275,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -292,6 +297,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def ts_values_equal(result, expected) -> bool:
@@ -357,8 +373,11 @@ def load_ts(source_file: str, function_name: str, arg_count: int):
         function_name,
         log_path,
     )
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
 
     def wrapper(*args, _harness=harness, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_ts(source_file, function_name, list(args))
         encoded = [_encode_arg(item) for item in args]
         return _decode_result(_harness.request({"op": "call", "args": encoded}), _ret)
 

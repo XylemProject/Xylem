@@ -6,6 +6,8 @@ import re
 import stat
 import subprocess
 
+from . import harness_pool
+
 # Java compiles in one step (javac -> .class) and runs in another (java). As
 # with Go, each loaded function gets a small harness class, compiled next to
 # the source class, that stays running in one JVM and answers one line per
@@ -299,6 +301,7 @@ def _decode_result(raw: str, kind: str):
 class _Harness:
     def __init__(self, java: str, classpath: str, main_class: str, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [java, "-Dfile.encoding=UTF-8", "-cp", classpath, main_class],
@@ -311,6 +314,7 @@ class _Harness:
         )
 
     def request(self, lines: list) -> str:
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Java harness exited: {self._tail()}")
         try:
@@ -336,6 +340,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -357,6 +362,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def java_values_equal(result, expected) -> bool:
@@ -434,9 +450,12 @@ def load_java(source_file: str, function_name: str, arg_count: int):
     main_class = f"{package}.XylemHarness" if package else "XylemHarness"
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(java, classes_dir, main_class, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     arg_kinds = [_JAVA_TYPES[java_type] for java_type in arg_types]
 
     def wrapper(*args, _harness=harness, _kinds=arg_kinds, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_java(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]), _ret)
 

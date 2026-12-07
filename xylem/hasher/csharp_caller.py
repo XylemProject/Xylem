@@ -7,6 +7,8 @@ import shutil
 import stat
 import subprocess
 
+from . import harness_pool
+
 # C# runs on .NET. Like Java, it has a heavy runtime that should start once.
 # For each loaded function, load_cs writes a tiny console project: a copy of
 # the source, a generated XylemHarness.cs, and a .csproj. It builds the
@@ -394,6 +396,7 @@ def _dotnet_env():
 class _Harness:
     def __init__(self, dotnet: str, dll: str, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [dotnet, dll],
@@ -407,6 +410,7 @@ class _Harness:
         )
 
     def request(self, lines: list) -> str:
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"C# harness exited: {self._tail()}")
         try:
@@ -432,6 +436,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -453,6 +458,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def cs_values_equal(result, expected) -> bool:
@@ -538,9 +554,12 @@ def load_cs(source_file: str, function_name: str, arg_count: int):
         raise RuntimeError((built.stdout + "\n" + built.stderr).strip() or "C# build failed")
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(dotnet, dll, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     arg_kinds = [_CS_TYPES[cs_type] for cs_type in arg_types]
 
     def wrapper(*args, _harness=harness, _kinds=arg_kinds, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_cs(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]), _ret)
 

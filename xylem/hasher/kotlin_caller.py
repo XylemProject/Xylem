@@ -4,6 +4,8 @@ import re
 import shutil
 import subprocess
 
+from . import harness_pool
+
 from .java_caller import (
     _Harness,
     _cached_source,
@@ -142,6 +144,17 @@ def _close_all():
 atexit.register(_close_all)
 
 
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
+
+
 def load_kotlin(source_file: str, function_name: str, arg_count: int):
     """Compile once with kotlinc (+ javac for the harness), start one JVM, return a callable.
 
@@ -214,9 +227,12 @@ def load_kotlin(source_file: str, function_name: str, arg_count: int):
     main_class = f"{package}.XylemHarness" if package else "XylemHarness"
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(java, cp, main_class, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     arg_kinds = [_JAVA_KINDS[java_type] for java_type in java_args]
 
     def wrapper(*args, _harness=harness, _kinds=arg_kinds, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_kotlin(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]), _ret)
 

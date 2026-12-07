@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 
+from . import harness_pool
+
 # Lua is interpreted, so there is no compile step. For each loaded function,
 # load_lua writes a small wrapper script (xylem_harness.lua) and starts one
 # `lua xylem_harness.lua <source> <function> <arg_count>` process. The wrapper
@@ -41,7 +43,7 @@ _resolve_cache = {}
 _call_cache = {}
 _lua_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: adaptive >= 50 ms bench loop
 
 _LUA_NAMES = ["lua", "lua5.4", "lua54", "lua5.3", "lua53"]
 
@@ -200,16 +202,29 @@ local function handle(line)
       case_line = (case_line:gsub("\r$", ""))
       prepared[i] = prepare(case_line == "" and {} or split(case_line), 0)
     end
-    collectgarbage()
-    collectgarbage()
-    local start = os.clock()
-    for _ = 1, loops do
-      for i = 1, n do
-        local args = prepared[i]
-        sink = fn(unpack(args, 1, args.n))
+    -- Adaptive: os.clock is CRT clock() (1 ms ticks on Windows), so a fixed
+    -- 300-loop batch reads 0. Grow the loop count until one timed batch
+    -- lasts at least TARGET_S, then divide. Every result goes to `sink`.
+    local TARGET_S, MAX_LOOPS = 0.05, 1 << 30
+    local elapsed
+    while true do
+      collectgarbage()
+      collectgarbage()
+      local start = os.clock()
+      for _ = 1, loops do
+        for i = 1, n do
+          local args = prepared[i]
+          sink = fn(unpack(args, 1, args.n))
+        end
       end
+      elapsed = os.clock() - start
+      if elapsed >= TARGET_S or loops >= MAX_LOOPS then break end
+      local nxt = loops * 2
+      if elapsed > 0 then
+        nxt = math.max(nxt, math.ceil(loops * 1.2 * TARGET_S / elapsed))
+      end
+      loops = math.min(MAX_LOOPS, math.tointeger(nxt) or MAX_LOOPS)
     end
-    local elapsed = os.clock() - start
     local us = elapsed * 1e6 / (loops * math.max(1, n))
     return string.format("%.17g", us)
   elseif op == "version" then
@@ -334,6 +349,7 @@ class _Harness:
     def __init__(self, lua: str, script: str, source: str, function_name: str,
                  arg_count: int, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [lua, script, source, function_name, str(arg_count)],
@@ -346,6 +362,7 @@ class _Harness:
         )
 
     def request(self, lines: list) -> str:
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Lua harness exited: {self._tail()}")
         try:
@@ -371,6 +388,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -392,6 +410,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def lua_values_equal(result, expected) -> bool:
@@ -457,6 +486,7 @@ def load_lua(source_file: str, function_name: str, arg_count: int):
         handle.write(_HARNESS)
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(lua, script, resolved, function_name, arg_count, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     try:
         version = harness.request(["version"])
     except RuntimeError:
@@ -464,6 +494,8 @@ def load_lua(source_file: str, function_name: str, arg_count: int):
         raise
 
     def wrapper(*args, _harness=harness):
+        if harness_pool.evicted(_harness):
+            return call_lua(source_file, function_name, list(args))
         encoded = [_encode_arg(item) for item in args]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
 
@@ -496,9 +528,10 @@ def call_lua(source_file: str, function_name: str, args: list):
 def time_lua(source_file: str, function_name: str, cases: list):
     """Time calls only. Interpreter startup and the pipe are not included.
 
-    Amortized like the other callers (loops = 300, microseconds per call),
-    measured with os.clock inside the interpreter after a full GC. No warm-up
-    pass: plain Lua has no JIT to warm.
+    Measured with os.clock inside the interpreter after a full GC, starting
+    at 300 loops and growing the count until one timed batch lasts >= 50 ms
+    (os.clock has 1 ms ticks on Windows). Microseconds per call, 6 decimals.
+    No warm-up pass: plain Lua has no JIT to warm.
     """
     if not cases:
         return None
@@ -508,7 +541,7 @@ def time_lua(source_file: str, function_name: str, cases: list):
     lines = ["\t".join(_encode_arg(item) for item in (case.get("args") or [])) for case in cases]
     loops = 300
     us = entry["harness"].request([f"bench\t{loops}\t{len(lines)}"] + lines)
-    return round(float(us), 3)
+    return round(float(us), 6)
 
 
 def find_lua():

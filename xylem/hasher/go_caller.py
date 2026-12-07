@@ -7,6 +7,8 @@ import re
 import stat
 import subprocess
 
+from . import harness_pool
+
 # Go does not load through ctypes the way C and Rust do. A c-shared Go DLL
 # needs cgo (a C compiler) and starts one Go runtime per DLL, and hash-dir would
 # load many of them into one Python process. Instead each loaded function gets a
@@ -26,7 +28,7 @@ _resolve_cache = {}
 _call_cache = {}
 _go_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: adaptive >= 50 ms bench loop
 
 _GO_TYPES = {
     "int32": "int",
@@ -252,20 +254,42 @@ func xylemBench(cases [][]json.RawMessage, loops int) (out string, err error) {
 	if loops < 1 {
 		loops = 1
 	}
-	start := time.Now()
-	for i := 0; i < loops; i++ {
-		for _, p := range prepared {
-			xylemSink = xylemInvoke(p)
+	// Adaptive: the Windows clock behind time.Now ticks coarsely, so a fixed
+	// 300-loop batch of a trivial function reads 0. Grow the loop count until
+	// one timed batch lasts at least xylemTargetNs, then divide.
+	var elapsed time.Duration
+	for {
+		start := time.Now()
+		for i := 0; i < loops; i++ {
+			for _, p := range prepared {
+				xylemSink = xylemInvoke(p)
+			}
 		}
+		elapsed = time.Since(start)
+		if elapsed.Nanoseconds() >= xylemTargetNs || loops >= xylemMaxLoops {
+			break
+		}
+		next := loops * 2
+		if ns := elapsed.Nanoseconds(); ns > 0 {
+			if scaled := int(float64(loops) * 1.2 * float64(xylemTargetNs) / float64(ns)); scaled > next {
+				next = scaled
+			}
+		}
+		if next > xylemMaxLoops {
+			next = xylemMaxLoops
+		}
+		loops = next
 	}
-	elapsed := time.Since(start)
 	n := len(prepared)
 	if n < 1 {
 		n = 1
 	}
 	us := float64(elapsed.Nanoseconds()) / 1000.0 / float64(loops*n)
-	return strconv.FormatFloat(us, 'f', -1, 64), nil
+	return strconv.FormatFloat(us, 'g', -1, 64), nil
 }
+
+const xylemTargetNs = 50000000
+const xylemMaxLoops = 1 << 30
 
 func main() {
 	protocol := os.Stdout
@@ -361,6 +385,7 @@ def _decode_result(raw, kind: str):
 class _Harness:
     def __init__(self, exe_path: str, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [exe_path],
@@ -373,6 +398,7 @@ class _Harness:
         )
 
     def request(self, payload: dict):
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Go harness exited: {self._tail()}")
         try:
@@ -398,6 +424,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -419,6 +446,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def go_values_equal(result, expected) -> bool:
@@ -488,9 +526,12 @@ def load_go(source_file: str, function_name: str, arg_count: int):
         if built.returncode != 0:
             raise RuntimeError((built.stderr or built.stdout or "Go build failed").strip())
     harness = _Harness(exe_path, exe_path + ".stderr.log")
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     arg_kinds = [_GO_TYPES[go_type] for go_type in arg_types]
 
     def wrapper(*args, _harness=harness, _kinds=arg_kinds, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_go(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
         return _decode_result(_harness.request({"op": "call", "args": encoded}), _ret)
 
@@ -525,7 +566,10 @@ def time_go(source_file: str, function_name: str, cases: list):
     """Time calls only. Build, process start, and the pipe are not included.
 
     Arguments are converted once inside the harness, then the function is
-    called in a loop there, matching time_c/time_rust.
+    called in a loop there; every result goes to a package-level sink. The
+    harness starts at 300 loops and grows the count until one timed batch
+    lasts >= 50 ms (time.Now is coarse on Windows). Microseconds per call,
+    6 decimals, so a ~1 ns call does not round to 0.
     """
     if not cases:
         return None
@@ -539,7 +583,7 @@ def time_go(source_file: str, function_name: str, cases: list):
         prepared.append([_encode_arg(item, kind) for item, kind in zip(args, kinds)])
     loops = 300
     us = entry["harness"].request({"op": "bench", "cases": prepared, "loops": loops})
-    return round(float(us), 3)
+    return round(float(us), 6)
 
 
 def find_go():

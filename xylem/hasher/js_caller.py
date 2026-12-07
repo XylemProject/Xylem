@@ -6,6 +6,8 @@ import os
 import stat
 import subprocess
 
+from . import harness_pool
+
 # JavaScript runs on Node.js, not through ctypes. As with Go, each loaded
 # function gets a small harness: one long-lived `node` process that reads one
 # JSON line per call and writes one JSON line back. Timing runs inside the
@@ -216,6 +218,7 @@ class _Harness:
     def __init__(self, node: str, harness_path: str, source_path: str,
                  function_name: str, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [node, harness_path, source_path, function_name],
@@ -228,6 +231,7 @@ class _Harness:
         )
 
     def request(self, payload: dict):
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Node harness exited: {self._tail()}")
         try:
@@ -253,6 +257,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -274,6 +279,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def js_values_equal(result, expected) -> bool:
@@ -337,8 +353,11 @@ def load_js(source_file: str, function_name: str, arg_count: int):
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function_name) or "fn"
     log_path = os.path.join(build_dir, f"xylem_js_{safe}_{digest}_{arg_count}_{os.getpid()}.stderr.log")
     harness = _Harness(node, harness_path, resolved, function_name, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
 
     def wrapper(*args, _harness=harness, _ret=ret_kind):
+        if harness_pool.evicted(_harness):
+            return call_js(source_file, function_name, list(args))
         encoded = [_encode_arg(item) for item in args]
         return _decode_result(_harness.request({"op": "call", "args": encoded}), _ret)
 

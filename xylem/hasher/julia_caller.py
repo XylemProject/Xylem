@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 
+from . import harness_pool
+
 # Julia compiles each method on first call (JIT), and starting julia costs
 # about a second before any user code runs. So, like the Java and C# callers,
 # the cost is paid once per load, not per call: load_julia writes a small
@@ -52,7 +54,7 @@ _resolve_cache = {}
 _call_cache = {}
 _julia_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: bench re-reads args past a barrier, keeps every result
 
 _JULIA_FLAGS = ["--startup-file=no", "--history-file=no", "--color=no", "--banner=no"]
 
@@ -199,12 +201,19 @@ end
 # cannot hoist a call on loop-invariant arguments out of the loop.
 @noinline _xy_call(f::F, t::T) where {F,T<:Tuple} = f(t...)
 
+# Compiler-only memory barrier (no instruction emitted). donotdelete alone
+# keeps a result but does not stop LLVM hoisting a call whose arguments are
+# loop invariant; re-reading the args from a mutable Ref after this barrier does.
+@inline _xy_barrier() = Base.llvmcall("call void asm sideeffect \"\", \"~{memory}\"()\nret void", Cvoid, Tuple{})
+
 # Function barrier: specialized on the concrete argument tuple type, so the
-# timed loop has no dynamic dispatch. donotdelete keeps the result alive.
-function _xy_bench_one(f::F, t::T, loops::Int) where {F,T<:Tuple}
+# timed loop has no dynamic dispatch. Each iteration re-reads the args after
+# the barrier, and donotdelete keeps every result.
+function _xy_bench_one(f::F, r::Base.RefValue{T}, loops::Int) where {F,T<:Tuple}
     start = time_ns()
     for _ in 1:loops
-        Base.donotdelete(_xy_call(f, t))
+        _xy_barrier()
+        Base.donotdelete(_xy_call(f, r[]))
     end
     return time_ns() - start
 end
@@ -225,13 +234,14 @@ function _xy_handle(line::AbstractString)
             prepared[i] = _xy_prepare(_xy_fields(case_line), 0)
         end
         # Warm-up: compile f and the timing loop for each argument-type tuple.
-        for t in prepared
-            Base.invokelatest(_xy_bench_one, _XY_F, t, 1)
+        refs = [Ref(t) for t in prepared]
+        for r in refs
+            Base.invokelatest(_xy_bench_one, _XY_F, r, 1)
         end
         GC.gc()
         total = UInt64(0)
-        for t in prepared
-            total += Base.invokelatest(_xy_bench_one, _XY_F, t, loops)
+        for r in refs
+            total += Base.invokelatest(_xy_bench_one, _XY_F, r, loops)
         end
         us = total / 1000 / (loops * max(1, n))
         return repr(Float64(us))
@@ -378,6 +388,7 @@ class _Harness:
     def __init__(self, julia: str, script: str, source: str, function_name: str,
                  arg_count: int, log_path: str):
         self.log_path = log_path
+        harness_pool.make_room()
         self.log = open(log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [julia] + _JULIA_FLAGS + _opt_flags() + [script, source, function_name, str(arg_count)],
@@ -390,6 +401,7 @@ class _Harness:
         )
 
     def request(self, lines: list) -> str:
+        harness_pool.touch(self)
         if self.proc.poll() is not None:
             raise RuntimeError(f"Julia harness exited: {self._tail()}")
         try:
@@ -415,6 +427,7 @@ class _Harness:
             return "no stderr"
 
     def close(self):
+        harness_pool.untrack(self)
         try:
             if self.proc.poll() is None:
                 self.proc.stdin.close()
@@ -436,6 +449,17 @@ def _close_all():
 
 
 atexit.register(_close_all)
+
+
+def _evict(live_key, harness):
+    """harness_pool callback: forget this harness's cache entries, then close it."""
+    entry = _loaded.get(live_key)
+    if entry is not None and entry["harness"] is harness:
+        del _loaded[live_key]
+        for key, hit in list(_call_cache.items()):
+            if hit[2] is entry["wrapper"]:
+                del _call_cache[key]
+    harness.close()
 
 
 def julia_values_equal(result, expected) -> bool:
@@ -506,6 +530,7 @@ def load_julia(source_file: str, function_name: str, arg_count: int):
         handle.write(_HARNESS)
     log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
     harness = _Harness(julia, script, resolved, function_name, arg_count, log_path)
+    harness_pool.track(harness, lambda: _evict(live_key, harness))
     try:
         version = harness.request(["version"])
     except RuntimeError:
@@ -513,6 +538,8 @@ def load_julia(source_file: str, function_name: str, arg_count: int):
         raise
 
     def wrapper(*args, _harness=harness):
+        if harness_pool.evicted(_harness):
+            return call_julia(source_file, function_name, list(args))
         encoded = [_encode_arg(item) for item in args]
         return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
 
@@ -548,8 +575,11 @@ def time_julia(source_file: str, function_name: str, cases: list):
     Amortized like time_java and time_cs: one process decodes the arguments
     once, a warm-up pass compiles every argument-type specialization, then
     GC.gc(), then each case runs `loops` times (loops = 300) in a type-stable
-    loop timed with time_ns(). Result is microseconds per call. Cold start is
-    a separate number from this; it is paid inside load_julia.
+    loop timed with time_ns(). Each iteration re-reads its args from a Ref
+    after a compiler memory barrier and keeps the result with donotdelete, so
+    LLVM can neither hoist nor drop the call. Result is microseconds per
+    call, 6 decimals. Cold start is a separate number from this; it is paid
+    inside load_julia.
     """
     if not cases:
         return None
@@ -559,7 +589,7 @@ def time_julia(source_file: str, function_name: str, cases: list):
     lines = ["\t".join(_encode_arg(item) for item in (case.get("args") or [])) for case in cases]
     loops = 300
     us = entry["harness"].request([f"bench\t{loops}\t{len(lines)}"] + lines)
-    return round(float(us), 3)
+    return round(float(us), 6)
 
 
 def find_julia():

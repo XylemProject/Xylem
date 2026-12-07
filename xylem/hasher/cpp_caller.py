@@ -197,31 +197,60 @@ def call_cpp(source_file: str, function_name: str, args: list):
     return fn(*args)
 
 
+_bench_libs = {}
+
+
+def _cpp_bench_fn(resolved: str, function_name: str, ret_kind: str, arg_kinds: list):
+    """Build (once per source digest) the bench-only DLL: the source plus a
+    native timing loop (see native_bench.py). The load() DLL is not touched."""
+    from . import native_bench
+    _text, digest = _cached_source(resolved)
+    key = (resolved, function_name, len(arg_kinds), digest)
+    hit = _bench_libs.get(key)
+    if hit is not None:
+        return hit
+    gpp = find_gpp()
+    if not gpp:
+        raise RuntimeError("C++ backend requested, no g++ or clang++ on PATH")
+    build_dir = os.path.join(os.getcwd(), "build")
+    os.makedirs(build_dir, exist_ok=True)
+    safe = native_bench.safe_name(function_name)
+    ret_type = "double" if ret_kind == "double" else "int"
+    bench_src = os.path.join(build_dir, f"xylem_cppbench_{safe}_{digest}.cpp")
+    with open(bench_src, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(native_bench.c_family_source(resolved, function_name, ret_type, arg_kinds, cplusplus=True))
+    base = [gpp, _CPP_OPT, f"-std={_CPP_STD}", "-shared"]
+    built = None
+    for suffix in ("", f"_{os.getpid()}"):
+        # Windows may lock a prior DLL; fall back to a unique output path.
+        dll_path = os.path.join(build_dir, f"xylem_cppbench_{safe}_{digest}{suffix}.dll")
+        built = subprocess.run(base + ["-o", dll_path, bench_src] + _link_flags(), capture_output=True, text=True)
+        if built.returncode == 0:
+            break
+    else:
+        raise RuntimeError(built.stderr.strip() or "C++ bench compile failed")
+    import ctypes
+    bench_fn = native_bench.bind(ctypes.CDLL(dll_path))
+    _bench_libs[key] = bench_fn
+    return bench_fn
+
+
 def time_cpp(source_file: str, function_name: str, cases: list):
     """Time calls only. Compile happens once and is not included.
 
-    Matches time_c: encode arguments once, then time the raw ctypes function.
+    Same native loop as time_c (native_bench.py), timed with
+    QueryPerformanceCounter inside the bench-only DLL.
     """
     if not cases:
         return None
+    from . import native_bench
     arg_count = len(cases[0].get("args") or [])
     load_cpp(source_file, function_name, arg_count)
     entry = _loaded[(_resolve_path(source_file), function_name, arg_count)]
-    raw_fn = entry["raw_fn"]
     arg_kinds = entry["arg_kinds"]
-    prepared = []
-    for case in cases:
-        args = case.get("args") or []
-        prepared.append([_encode_arg(item, kind) for item, kind in zip(args, arg_kinds)])
-    for args in prepared:
-        raw_fn(*args)
-    loops = 300
-    start = time.perf_counter()
-    for _ in range(loops):
-        for args in prepared:
-            raw_fn(*args)
-    elapsed = time.perf_counter() - start
-    return round((elapsed / (loops * max(len(prepared), 1))) * 1_000_000, 3)
+    bench_fn = _cpp_bench_fn(_resolve_path(source_file), function_name, entry["ret_kind"], arg_kinds)
+    slots = ["f" if kind == "double" else "i" for kind in arg_kinds]
+    return native_bench.measure(bench_fn, cases, slots)
 
 
 def find_gpp():
