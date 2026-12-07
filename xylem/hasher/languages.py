@@ -2,6 +2,7 @@ import os
 import shutil
 
 from ..backends.registry import list_backends
+from ..backends.python import find_python
 
 # One row per language, built from the backend registry (xylem/backends/<lang>/).
 # A loader is code in this repo. A tool is a compiler on PATH.
@@ -9,8 +10,15 @@ from ..backends.registry import list_backends
 # when its backend folder does.
 LANGUAGES = [backend.describe_row() for backend in list_backends()]
 
+_PYTHON_TOOLS = ("python", "python3")
+
 
 def tool_on_path(names):
+    # Python's tool is the interpreter running Xylem, whatever it is named.
+    if any(name in _PYTHON_TOOLS for name in names):
+        found = find_python()
+        if found:
+            return found
     for name in names:
         if shutil.which(name):
             return name

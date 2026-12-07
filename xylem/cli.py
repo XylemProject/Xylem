@@ -365,8 +365,9 @@ def _hash_dir_external_file(backend, name: str, path: str, shelf: str):
     """
     header = backend.admit_source(path)
     if header is None:
-        print(f"{name} Refused. No xylem:job or xylem:function.")
-        return 0, 0, 1, 1
+        # Helper/test files with no xylem:job or xylem:function header.
+        print(f"{name} skipped: no job header")
+        return 0, 1, 0, 0
     file_job = header["job"]
     file_function = header["function"]
     if not os.path.isfile(header["cases"]):
@@ -429,8 +430,9 @@ def _hash_dir_c_file(backend, name: str, path: str, shelf: str):
     """
     header = backend.admit_source(path)
     if header is None:
-        print(f"{name} Refused. No xylem:job or xylem:function.")
-        return 0, 0, 1, 1
+        # Helper/test files like clamp_c_test.c with no job header.
+        print(f"{name} skipped: no job header")
+        return 0, 1, 0, 0
     c_job = header["job"]
     c_function = header["function"]
     if not os.path.isfile(header["cases"]):
@@ -501,9 +503,10 @@ def hash_dir(folder: str, category: str = "", job: str = "", intent: str = ""):
             continue
         backend = hash_dir_backend(name)
         if backend is None:
-            print(f"{name} Refused. Not Python.")
-            failed += 1
-            refused += 1
+            # Run/composition .json files and other non-sources: no backend
+            # owns the extension, so nothing was attempted. Not a failure.
+            print(f"{name} skipped: not a backend file")
+            skipped += 1
             continue
         if backend.record_mode != "content":
             if backend.hash_dir_flow == "c":

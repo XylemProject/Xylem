@@ -10,16 +10,32 @@ imports the registry. Python's cases file is <stem>.cases.json, not
 <file>.cases.json (spec 2.2, cases_path).
 """
 import os
+import shutil
 import sys
 import time as _time
 
 from ..base import BackendAdapter, Loaded
 
 
+def find_python():
+    """The interpreter running Xylem, else python3/python on PATH, else None.
+
+    sys.executable first: it is always the right interpreter, and it exists
+    on systems that only ship `python3` (most Linux) where `python` is absent.
+    """
+    if sys.executable:
+        return sys.executable
+    for name in ("python3", "python"):
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
 class PythonBackend(BackendAdapter):
     language = "python"
     source_extensions = (".py",)
-    tools = ("python",)
+    tools = ("python3", "python")
     order = 0
     record_mode = "content"
     comment = "#"
@@ -28,7 +44,7 @@ class PythonBackend(BackendAdapter):
 
     def find_toolchain(self):
         # The interpreter running Xylem is the toolchain.
-        return "python" if sys.executable else None
+        return find_python()
 
     def cases_path(self, path):
         return os.path.splitext(path)[0] + ".cases.json"

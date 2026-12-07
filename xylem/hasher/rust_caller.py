@@ -1,6 +1,7 @@
 import hashlib
 import math
 import os
+import re
 import stat
 import subprocess
 import time
@@ -72,19 +73,54 @@ def _source_text(source_file: str) -> str:
         return ""
 
 
-def _uses_float_in_text(text: str) -> bool:
+_FLOAT_TYPES = ("f64", "f32")
+_SIGNATURE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z_][\w:]*))?")
+
+
+def _declared_signature(text: str, function_name: str = ""):
+    """(param_types, return_type) from `fn name(a: T, ...) -> R`, or None.
+
+    The declared signature is the ABI boundary; types used inside the body
+    are not. Last matching declaration wins. No `->` means return type "()".
+    """
+    found = None
+    for match in _SIGNATURE.finditer(text):
+        if not function_name or match.group(1) == function_name:
+            found = match
+    if found is None:
+        return None
+    params = []
+    for part in found.group(2).split(","):
+        if ":" in part:
+            params.append(part.split(":", 1)[1].strip())
+    return params, (found.group(3) or "()")
+
+
+def _uses_float_in_text(text: str, function_name: str = "") -> bool:
+    signature = _declared_signature(text, function_name)
+    if signature is not None:
+        return any(param in _FLOAT_TYPES for param in signature[0])
     return "f64" in text or "f32" in text
 
 
-def _uses_float_args(source_file: str) -> bool:
+def _uses_float_args(source_file: str, function_name: str = "") -> bool:
     text = _source_text(source_file)
-    return _uses_float_in_text(text)
+    return _uses_float_in_text(text, function_name)
 
 
-def _abi_kind_from_text(text: str) -> str:
+def _abi_kind_from_text(text: str, function_name: str = "") -> str:
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
             return "optional_bool"
+    signature = _declared_signature(text, function_name)
+    if signature is not None:
+        returns = signature[1]
+        if returns == "bool":
+            return "bool"
+        if returns in _FLOAT_TYPES:
+            return "float"
+        return "int"
+    # No parsable signature: the old whole-text guess.
     if "-> bool" in text:
         return "bool"
     if "f64" in text or "f32" in text:
@@ -92,15 +128,16 @@ def _abi_kind_from_text(text: str) -> str:
     return "int"
 
 
-def _abi_kind(source_file: str) -> str:
-    """Detect ABI from the Rust source.
+def _abi_kind(source_file: str, function_name: str = "") -> str:
+    """Detect ABI from the Rust function's declared return type.
 
     - optional_bool: marker `// xylem:returns optional_bool` (i32: 1 true, 0 false, -1 None)
     - bool: signature returns bool (comparisons)
-    - float: uses f64/f32 (optional NaN stands for None)
-    - int: existing i32 path
+    - float: signature returns f64/f32 (optional NaN stands for None)
+    - int: anything else (i32 path), even when the body uses f64 internally
+    Falls back to scanning the whole text only when no signature parses.
     """
-    return _abi_kind_from_text(_source_text(source_file))
+    return _abi_kind_from_text(_source_text(source_file), function_name)
 
 
 def _encode_arg(item, kind: str):
@@ -154,8 +191,8 @@ def load_rust(source_file: str, function_name: str, arg_count: int):
         _call_cache[(source_file, function_name, arg_count)] = (resolved, ident, entry["wrapper"])
         return entry["fn"], entry["kind"]
     text, digest = _cached_source(resolved, ident)
-    kind = _abi_kind_from_text(text)
-    uses_float = _uses_float_in_text(text)
+    kind = _abi_kind_from_text(text, function_name)
+    uses_float = _uses_float_in_text(text, function_name)
     if entry is not None and entry.get("digest") == digest:
         entry["ident"] = ident
         _call_cache[(source_file, function_name, arg_count)] = (resolved, ident, entry["wrapper"])
