@@ -88,6 +88,14 @@ def load_python_function(function_name: str, filepath: str = ""):
 
 
 def values_match(actual, expected) -> bool:
+    # Multi-value results: a tuple return is compared item by item against the
+    # JSON list in the cases file, with the same float tolerance per item.
+    if isinstance(expected, (list, tuple)) or isinstance(actual, (list, tuple)):
+        if not isinstance(expected, (list, tuple)) or not isinstance(actual, (list, tuple)):
+            return False
+        if len(actual) != len(expected):
+            return False
+        return all(values_match(a, e) for a, e in zip(actual, expected))
     if isinstance(expected, float) or isinstance(actual, float):
         try:
             return abs(float(actual) - float(expected)) < 1e-6
