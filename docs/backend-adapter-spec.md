@@ -79,7 +79,7 @@ The task brief sketched `load(self, path, job, function)`. The spec uses `load(p
 **`admit_source(path) -> Optional[dict]`**
 - It reads the header markers from the file **without compiling or running it** ("do not run an unknown file to discover the language").
 - It returns `{"job": str, "function": str, "cases": str, "markers": dict}` when the file declares both `xylem:job` and `xylem:function`. `cases` is `cases_path(path)` whether or not that file exists. `markers` holds any other `// xylem:<key> <value>` lines (for example `{"returns": "optional_bool", "signature": "double(double, double)"}`).
-- It returns `None` when either marker is missing. `hash_dir` turns `None` into `"<name> Refused. No xylem:job or xylem:function."`, counted as both failed and refused, exactly as today.
+- It returns `None` when either marker is missing. `hash_dir` turns `None` into `"<name> skipped: no job header"`, counted as skipped (not failed or refused), since nothing was attempted.
 - Marker syntax is the comment form for the language: `// xylem:job ...` for C, Rust, Go and Zig. Python has no header markers today, because job/category/intent come from the CLI flags and `guess_category`. The Python adapter therefore returns `{"job": "", "function": parse_file(path)["function_name"], ...}`, or `None` if `parse_file` fails.
 - This is **not** the same as today's `languages.admit_source(path)`, which answers whether a loader and tool exist for this extension. That question moves to the registry as `registry.admit(path)` (section 3.3), and `report` / `verify-examples` keep calling it under the old name through the shim.
 
@@ -208,15 +208,15 @@ for name in sorted(os.listdir(folder)):
         continue
     backend = registry.for_path(path)
     if backend is None:
-        print(f"{name} Refused. Not Python.")          # existing wording; consider "No loader for this extension."
-        failed += 1; refused += 1; continue
+        print(f"{name} skipped: not a backend file")   # .json runs/compositions and other non-sources
+        skipped += 1; continue
     if backend.record_mode == "content":
         ...existing Python pipeline, unchanged...
         continue
     header = backend.admit_source(path)
     if header is None:
-        print(f"{name} Refused. No xylem:job or xylem:function.")
-        failed += 1; refused += 1; continue
+        print(f"{name} skipped: no job header")
+        skipped += 1; continue
     if not os.path.isfile(header["cases"]):
         skipped += 1; continue
     if not backend.implemented:

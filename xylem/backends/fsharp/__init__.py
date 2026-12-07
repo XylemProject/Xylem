@@ -1,4 +1,5 @@
-"""F# backend. Self-contained drop-in: no xylem/hasher/fsharp_caller.py.
+"""F# backend. Drop-in: no xylem/hasher/fsharp_caller.py; the pipe, codec
+and process cache are shared with Perl and PHP in xylem/backends/_common.py.
 
 Runs on F# Interactive (`dotnet fsi`, part of every .NET SDK), so there is no
 project scaffolding. For each loaded function, load() writes a generated
@@ -31,15 +32,13 @@ tab-separated line per request, values tagged i:/f:/b:/s:/n:. Replies are
 `ok<TAB>v` or `err<TAB>msg`. A None arg is accepted for a string parameter
 (null) or a float parameter (NaN), as in the C# backend.
 """
-import atexit
-import hashlib
 import math
 import os
 import re
 import shutil
 import subprocess
 
-from ..base import BackendAdapter, Loaded
+from .._common import HarnessBackend, harness_digest, write_script
 
 _HARNESS_VERSION = "1"
 
@@ -241,57 +240,6 @@ XylemHarness.run ()
 """
 
 
-def _escape(text):
-    return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
-
-
-def _unescape(text):
-    table = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
-    out, chars = [], iter(text)
-    for ch in chars:
-        if ch == "\\":
-            nxt = next(chars, "")
-            if nxt not in table:
-                raise RuntimeError(f"bad escape in F# reply: \\{nxt}")
-            ch = table[nxt]
-        out.append(ch)
-    return "".join(out)
-
-
-def _encode_arg(item):
-    if item is None:
-        return "n:"
-    if isinstance(item, bool):
-        return "b:true" if item else "b:false"
-    if isinstance(item, int):
-        return f"i:{item}"
-    if isinstance(item, float):
-        if math.isnan(item):
-            return "f:nan"
-        if math.isinf(item):
-            return "f:inf" if item > 0 else "f:-inf"
-        return f"f:{item!r}"
-    if isinstance(item, str):
-        return "s:" + _escape(item)
-    raise TypeError(f"Unsupported F# arg type: {type(item).__name__}")
-
-
-def _decode_result(raw):
-    tag, _colon, body = raw.partition(":")
-    if tag == "n":
-        return None
-    if tag == "b":
-        return body == "true"
-    if tag == "i":
-        return int(body)
-    if tag == "f":
-        value = float(body)
-        return None if math.isnan(value) else value   # NaN -> None, like the other callers
-    if tag == "s":
-        return _unescape(body)
-    raise RuntimeError(f"F# harness sent an unknown value tag: {raw}")
-
-
 def _dotnet_env():
     env = dict(os.environ)
     env.setdefault("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
@@ -301,65 +249,10 @@ def _dotnet_env():
     return env
 
 
-class _Harness:
-    def __init__(self, command, log_path):
-        self.log_path = log_path
-        self.log = open(log_path, "w", encoding="utf-8")
-        self.proc = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
-            text=True, encoding="utf-8", bufsize=1, env=_dotnet_env(),
-        )
-
-    def request(self, lines, skip_noise=False):
-        """skip_noise: on the first request, ignore any stdout line fsi itself
-        prints before the harness answers (logged, not returned)."""
-        if self.proc.poll() is not None:
-            raise RuntimeError(f"F# harness exited: {self._tail()}")
-        try:
-            self.proc.stdin.write("".join(line + "\n" for line in lines))
-            self.proc.stdin.flush()
-            reply = self.proc.stdout.readline()
-            while skip_noise and reply and not reply.startswith(("ok\t", "err\t")):
-                self.log.write("[fsi stdout] " + reply)
-                reply = self.proc.stdout.readline()
-        except OSError as e:
-            raise RuntimeError(f"F# harness pipe failed: {e}")
-        if not reply:
-            self.proc.wait()
-            raise RuntimeError(f"F# harness exited: {self._tail()}")
-        status, _tab, value = reply.rstrip("\r\n").partition("\t")
-        if status != "ok":
-            raise RuntimeError(value or reply.strip())
-        return value
-
-    def _tail(self):
-        try:
-            self.log.flush()
-            with open(self.log_path, "r", encoding="utf-8", errors="replace") as handle:
-                return handle.read()[-2000:].strip() or "no stderr"
-        except OSError:
-            return "no stderr"
-
-    def close(self):
-        try:
-            if self.proc.poll() is None:
-                self.proc.stdin.close()
-                try:
-                    self.proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-        except OSError:
-            pass
-        try:
-            self.log.close()
-        except OSError:
-            pass
-
-
 _NAME = re.compile(r"[A-Za-z_][\w']*")
 
 
-class FSharpBackend(BackendAdapter):
+class FSharpBackend(HarnessBackend):
     language = "fsharp"
     source_extensions = (".fs", ".fsx")
     tools = ("dotnet",)
@@ -369,14 +262,8 @@ class FSharpBackend(BackendAdapter):
     missing_tool_message = "dotnet fsi is not available (needs a .NET SDK, not just a runtime)."
 
     def __init__(self):
-        self._live = {}   # (path, function, arg_count) -> (ident, Loaded, _Harness)
+        super().__init__()
         self._toolchain = None   # None = not probed yet; "" = probed, missing
-        atexit.register(self._close_all)
-
-    def _close_all(self):
-        for _ident, _loaded, harness in list(self._live.values()):
-            harness.close()
-        self._live.clear()
 
     def find_toolchain(self):
         """Path to dotnet when `dotnet fsi` works, else None. A runtime-only
@@ -403,63 +290,25 @@ class FSharpBackend(BackendAdapter):
             raise RuntimeError(f"Not an F# function name: {function}")
         if '"' in resolved:
             raise RuntimeError(f"F# source path cannot contain a double quote: {resolved}")
-        st = os.stat(resolved)
-        ident = (st.st_mtime_ns, st.st_size)
-        key = (resolved, function, arg_count)
-        hit = self._live.get(key)
-        if hit is not None:
-            if hit[0] == ident and hit[2].proc.poll() is None:
-                return hit[1]
-            hit[2].close()
-            del self._live[key]
+        key, ident, cached = self._reuse(resolved, function, arg_count)
+        if cached is not None:
+            return cached
         dotnet = self.find_toolchain()
         if not dotnet:
             raise RuntimeError("F# backend requested, but `dotnet fsi` is not available (no .NET SDK)")
         with open(resolved, "rb") as handle:
-            digest = hashlib.sha256(
-                handle.read() + resolved.encode() + b"\0harness=" + _HARNESS_VERSION.encode()
-            ).hexdigest()[:16]
-        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function) or "fn"
-        work_dir = os.path.join(os.getcwd(), "build", f"xylem_fsharp_{safe}_{digest}_{arg_count}")
-        os.makedirs(work_dir, exist_ok=True)
+            digest = harness_digest(handle.read() + resolved.encode(), _HARNESS_VERSION)
+        work_dir = self._work_dir(function, digest, arg_count)
         script = os.path.join(work_dir, "xylem_harness.fsx")
         source = (
             _HARNESS.replace("@SOURCE@", resolved)
             .replace("@FUNCTION@", function)
             .replace("@ARGC@", str(int(arg_count)))
         )
-        with open(script, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(source)
-        log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
-        harness = _Harness([dotnet, "fsi", "--nologo", "--optimize+", script], log_path)
-        try:
-            harness.request(["version"], skip_noise=True)
-        except RuntimeError:
-            harness.close()
-            raise
-
-        def fn(*args, _harness=harness):
-            encoded = [_encode_arg(item) for item in args]
-            return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
-
-        loaded = Loaded(self.language, path, function, arg_count, fn)
-        self._live[key] = (ident, loaded, harness)
-        return loaded
-
-    def call(self, loaded, args):
-        return loaded.fn(*args)
-
-    def time(self, loaded, cases, iterations=300):
-        """Time calls only. fsi startup/compile and the pipe are not included.
-        Same strategy as the C# backend: one warm-up pass of `iterations`
-        loops, then `iterations` timed loops, microseconds per call."""
-        if not cases:
-            return None
-        self.load(loaded.source_file, loaded.function_name, loaded.arg_count)
-        harness = self._live[(os.path.abspath(loaded.source_file), loaded.function_name, loaded.arg_count)][2]
-        lines = ["\t".join(_encode_arg(item) for item in (case.get("args") or [])) for case in cases]
-        us = harness.request([f"bench\t{iterations}\t{len(lines)}"] + lines)
-        return round(float(us), 3)
+        write_script(script, source)
+        command = [dotnet, "fsi", "--nologo", "--optimize+", script]
+        return self._start(key, ident, path, function, arg_count, command, work_dir,
+                           env=_dotnet_env(), noise_prefix="[fsi stdout] ", skip_noise=True)
 
     def values_equal(self, a, b):
         """F# is strictly typed: bool only equals bool (no 1 = true), None

@@ -92,7 +92,7 @@ class BackendRegistry:
         return None
 
     def for_hash_dir(self, name: str) -> Optional[BackendAdapter]:
-        """The backend hash-dir sends a file to, or None ("Refused. Not Python.").
+        """The backend hash-dir sends a file to, or None ("skipped: not a backend file").
 
         Case-sensitive suffix match over dispatch_extensions(), exactly like the
         old `name.endswith(...)` chain. C dispatches only ".c" here (".h" files

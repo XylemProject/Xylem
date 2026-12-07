@@ -1,4 +1,5 @@
-"""Perl backend. Self-contained drop-in: no xylem/hasher/perl_caller.py.
+"""Perl backend. Drop-in: no xylem/hasher/perl_caller.py; the pipe, codec
+and process cache are shared with PHP and F# in xylem/backends/_common.py.
 
 Perl is interpreted, so there is no compile step. load() writes a small
 wrapper script (xylem_harness.pl) under build/ and starts one
@@ -20,14 +21,11 @@ A Perl scalar with a numeric value comes back as int when Perl holds it as an
 integer, else float; a pure string comes back as str; undef as None; real
 booleans (Perl 5.36+ builtin::is_bool) as bool. References are refused.
 """
-import atexit
-import hashlib
 import math
 import os
 import shutil
-import subprocess
 
-from ..base import BackendAdapter, Loaded
+from .._common import HarnessBackend, harness_digest, write_script
 
 _HARNESS_VERSION = "1"
 
@@ -167,108 +165,7 @@ while (defined(my $line = <STDIN>)) {
 """
 
 
-def _escape(text):
-    return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
-
-
-def _unescape(text):
-    table = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
-    out, chars = [], iter(text)
-    for ch in chars:
-        if ch == "\\":
-            nxt = next(chars, "")
-            if nxt not in table:
-                raise RuntimeError(f"bad escape in Perl reply: \\{nxt}")
-            ch = table[nxt]
-        out.append(ch)
-    return "".join(out)
-
-
-def _encode_arg(item):
-    if item is None:
-        return "n:"
-    if isinstance(item, bool):
-        return "b:true" if item else "b:false"
-    if isinstance(item, int):
-        return f"i:{item}"
-    if isinstance(item, float):
-        if math.isnan(item):
-            return "f:nan"
-        if math.isinf(item):
-            return "f:inf" if item > 0 else "f:-inf"
-        return f"f:{item!r}"
-    if isinstance(item, str):
-        return "s:" + _escape(item)
-    raise TypeError(f"Unsupported Perl arg type: {type(item).__name__}")
-
-
-def _decode_result(raw):
-    tag, _colon, body = raw.partition(":")
-    if tag == "n":
-        return None
-    if tag == "b":
-        return body == "true"
-    if tag == "i":
-        return int(body)
-    if tag == "f":
-        value = float(body)
-        return None if math.isnan(value) else value   # NaN -> None, like the other callers
-    if tag == "s":
-        return _unescape(body)
-    raise RuntimeError(f"Perl harness sent an unknown value tag: {raw}")
-
-
-class _Harness:
-    def __init__(self, command, log_path):
-        self.log_path = log_path
-        self.log = open(log_path, "w", encoding="utf-8")
-        self.proc = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
-            text=True, encoding="utf-8", bufsize=1,
-        )
-
-    def request(self, lines):
-        if self.proc.poll() is not None:
-            raise RuntimeError(f"Perl harness exited: {self._tail()}")
-        try:
-            self.proc.stdin.write("".join(line + "\n" for line in lines))
-            self.proc.stdin.flush()
-            reply = self.proc.stdout.readline()
-        except OSError as e:
-            raise RuntimeError(f"Perl harness pipe failed: {e}")
-        if not reply:
-            self.proc.wait()
-            raise RuntimeError(f"Perl harness exited: {self._tail()}")
-        status, _tab, value = reply.rstrip("\r\n").partition("\t")
-        if status != "ok":
-            raise RuntimeError(value or reply.strip())
-        return value
-
-    def _tail(self):
-        try:
-            self.log.flush()
-            with open(self.log_path, "r", encoding="utf-8", errors="replace") as handle:
-                return handle.read()[-2000:].strip() or "no stderr"
-        except OSError:
-            return "no stderr"
-
-    def close(self):
-        try:
-            if self.proc.poll() is None:
-                self.proc.stdin.close()
-                try:
-                    self.proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-        except OSError:
-            pass
-        try:
-            self.log.close()
-        except OSError:
-            pass
-
-
-class PerlBackend(BackendAdapter):
+class PerlBackend(HarnessBackend):
     language = "perl"
     source_extensions = (".pl", ".pm")
     tools = ("perl",)
@@ -276,15 +173,6 @@ class PerlBackend(BackendAdapter):
     comment = "#"
     display_name = "Perl"
     missing_tool_message = "perl is not on PATH."
-
-    def __init__(self):
-        self._live = {}   # (path, function, arg_count) -> (ident, Loaded, _Harness)
-        atexit.register(self._close_all)
-
-    def _close_all(self):
-        for _ident, _loaded, harness in list(self._live.values()):
-            harness.close()
-        self._live.clear()
 
     def find_toolchain(self):
         return shutil.which("perl")
@@ -295,57 +183,20 @@ class PerlBackend(BackendAdapter):
             raise FileNotFoundError(f"Perl source not found: {path}")
         if not function or not all(part.isidentifier() for part in function.split("::")):
             raise RuntimeError(f"Not a Perl sub name: {function}")
-        st = os.stat(resolved)
-        ident = (st.st_mtime_ns, st.st_size)
-        key = (resolved, function, arg_count)
-        hit = self._live.get(key)
-        if hit is not None:
-            if hit[0] == ident and hit[2].proc.poll() is None:
-                return hit[1]
-            hit[2].close()
-            del self._live[key]
+        key, ident, cached = self._reuse(resolved, function, arg_count)
+        if cached is not None:
+            return cached
         perl = self.find_toolchain()
         if not perl:
             raise RuntimeError("Perl backend requested, no perl on PATH")
         with open(resolved, "rb") as handle:
-            digest = hashlib.sha256(handle.read() + b"\0harness=" + _HARNESS_VERSION.encode()).hexdigest()[:16]
-        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function) or "fn"
-        work_dir = os.path.join(os.getcwd(), "build", f"xylem_perl_{safe}_{digest}_{arg_count}")
-        os.makedirs(work_dir, exist_ok=True)
+            digest = harness_digest(handle.read(), _HARNESS_VERSION)
+        work_dir = self._work_dir(function, digest, arg_count)
         script = os.path.join(work_dir, "xylem_harness.pl")
-        with open(script, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(_HARNESS)
-        log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
+        write_script(script, _HARNESS)
         # Forward slashes: both native (Strawberry) and MSYS (Git) perl accept them.
-        harness = _Harness(
-            [perl, script.replace("\\", "/"), resolved.replace("\\", "/"), function, str(arg_count)],
-            log_path,
-        )
-        try:
-            harness.request(["version"])
-        except RuntimeError:
-            harness.close()
-            raise
-
-        def fn(*args, _harness=harness):
-            encoded = [_encode_arg(item) for item in args]
-            return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
-
-        loaded = Loaded(self.language, path, function, arg_count, fn)
-        self._live[key] = (ident, loaded, harness)
-        return loaded
-
-    def call(self, loaded, args):
-        return loaded.fn(*args)
-
-    def time(self, loaded, cases, iterations=300):
-        if not cases:
-            return None
-        self.load(loaded.source_file, loaded.function_name, loaded.arg_count)
-        harness = self._live[(os.path.abspath(loaded.source_file), loaded.function_name, loaded.arg_count)][2]
-        lines = ["\t".join(_encode_arg(item) for item in (case.get("args") or [])) for case in cases]
-        us = harness.request([f"bench\t{iterations}\t{len(lines)}"] + lines)
-        return round(float(us), 3)
+        command = [perl, script.replace("\\", "/"), resolved.replace("\\", "/"), function, str(arg_count)]
+        return self._start(key, ident, path, function, arg_count, command, work_dir)
 
     def values_equal(self, a, b):
         """Perl scalar semantics: numbers compare numerically (1 == 1.0, and a

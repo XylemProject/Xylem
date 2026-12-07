@@ -1,4 +1,5 @@
-"""PHP backend. Self-contained drop-in: no xylem/hasher/php_caller.py.
+"""PHP backend. Drop-in: no xylem/hasher/php_caller.py; the pipe, codec
+and process cache are shared with Perl and F# in xylem/backends/_common.py.
 
 PHP is interpreted, so there is no compile step. load() writes a small
 wrapper script (xylem_harness.php) under build/ and starts one
@@ -22,15 +23,13 @@ arg lines; values tagged i:/f:/b:/s:/n:. Replies are `ok<TAB>v` or
 as None, string as str. Arrays and objects are refused. An int argument
 outside PHP's 64-bit range is refused, not wrapped.
 """
-import atexit
-import hashlib
 import math
 import os
 import re
 import shutil
-import subprocess
 
-from ..base import BackendAdapter, Loaded, SignatureError
+from .._common import HarnessBackend, harness_digest, write_script
+from ..base import SignatureError
 
 _HARNESS_VERSION = "1"
 
@@ -175,111 +174,10 @@ while (($raw = fgets(STDIN)) !== false) {
 """
 
 
-def _escape(text):
-    return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
-
-
-def _unescape(text):
-    table = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
-    out, chars = [], iter(text)
-    for ch in chars:
-        if ch == "\\":
-            nxt = next(chars, "")
-            if nxt not in table:
-                raise RuntimeError(f"bad escape in PHP reply: \\{nxt}")
-            ch = table[nxt]
-        out.append(ch)
-    return "".join(out)
-
-
-def _encode_arg(item):
-    if item is None:
-        return "n:"
-    if isinstance(item, bool):
-        return "b:true" if item else "b:false"
-    if isinstance(item, int):
-        return f"i:{item}"
-    if isinstance(item, float):
-        if math.isnan(item):
-            return "f:nan"
-        if math.isinf(item):
-            return "f:inf" if item > 0 else "f:-inf"
-        return f"f:{item!r}"
-    if isinstance(item, str):
-        return "s:" + _escape(item)
-    raise TypeError(f"Unsupported PHP arg type: {type(item).__name__}")
-
-
-def _decode_result(raw):
-    tag, _colon, body = raw.partition(":")
-    if tag == "n":
-        return None
-    if tag == "b":
-        return body == "true"
-    if tag == "i":
-        return int(body)
-    if tag == "f":
-        value = float(body)
-        return None if math.isnan(value) else value   # NaN -> None, like the other callers
-    if tag == "s":
-        return _unescape(body)
-    raise RuntimeError(f"PHP harness sent an unknown value tag: {raw}")
-
-
-class _Harness:
-    def __init__(self, command, log_path):
-        self.log_path = log_path
-        self.log = open(log_path, "w", encoding="utf-8")
-        self.proc = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
-            text=True, encoding="utf-8", bufsize=1,
-        )
-
-    def request(self, lines):
-        if self.proc.poll() is not None:
-            raise RuntimeError(f"PHP harness exited: {self._tail()}")
-        try:
-            self.proc.stdin.write("".join(line + "\n" for line in lines))
-            self.proc.stdin.flush()
-            reply = self.proc.stdout.readline()
-        except OSError as e:
-            raise RuntimeError(f"PHP harness pipe failed: {e}")
-        if not reply:
-            self.proc.wait()
-            raise RuntimeError(f"PHP harness exited: {self._tail()}")
-        status, _tab, value = reply.rstrip("\r\n").partition("\t")
-        if status != "ok":
-            raise RuntimeError(value or reply.strip())
-        return value
-
-    def _tail(self):
-        try:
-            self.log.flush()
-            with open(self.log_path, "r", encoding="utf-8", errors="replace") as handle:
-                return handle.read()[-2000:].strip() or "no stderr"
-        except OSError:
-            return "no stderr"
-
-    def close(self):
-        try:
-            if self.proc.poll() is None:
-                self.proc.stdin.close()
-                try:
-                    self.proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-        except OSError:
-            pass
-        try:
-            self.log.close()
-        except OSError:
-            pass
-
-
 _NAME = re.compile(r"[A-Za-z_\x80-\xff][\w\x80-\xff]*")
 
 
-class PhpBackend(BackendAdapter):
+class PhpBackend(HarnessBackend):
     language = "php"
     source_extensions = (".php",)
     tools = ("php",)
@@ -287,15 +185,6 @@ class PhpBackend(BackendAdapter):
     comment = "//"
     display_name = "PHP"
     missing_tool_message = "php is not on PATH."
-
-    def __init__(self):
-        self._live = {}   # (path, function, arg_count) -> (ident, Loaded, _Harness)
-        atexit.register(self._close_all)
-
-    def _close_all(self):
-        for _ident, _loaded, harness in list(self._live.values()):
-            harness.close()
-        self._live.clear()
 
     def admit_source(self, path):
         """The shared parser's rules (strip, last marker wins, empty = missing),
@@ -327,15 +216,9 @@ class PhpBackend(BackendAdapter):
         parts = (function or "").split("::")
         if len(parts) > 2 or not all(_NAME.fullmatch(part) for part in parts):
             raise RuntimeError(f"Not a PHP function name: {function}")
-        st = os.stat(resolved)
-        ident = (st.st_mtime_ns, st.st_size)
-        key = (resolved, function, arg_count)
-        hit = self._live.get(key)
-        if hit is not None:
-            if hit[0] == ident and hit[2].proc.poll() is None:
-                return hit[1]
-            hit[2].close()
-            del self._live[key]
+        key, ident, cached = self._reuse(resolved, function, arg_count)
+        if cached is not None:
+            return cached
         with open(resolved, "rb") as handle:
             data = handle.read()
         if b"<?php" not in data:
@@ -343,40 +226,12 @@ class PhpBackend(BackendAdapter):
         php = self.find_toolchain()
         if not php:
             raise RuntimeError("PHP backend requested, no php on PATH")
-        digest = hashlib.sha256(data + b"\0harness=" + _HARNESS_VERSION.encode()).hexdigest()[:16]
-        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in function) or "fn"
-        work_dir = os.path.join(os.getcwd(), "build", f"xylem_php_{safe}_{digest}_{arg_count}")
-        os.makedirs(work_dir, exist_ok=True)
+        digest = harness_digest(data, _HARNESS_VERSION)
+        work_dir = self._work_dir(function, digest, arg_count)
         script = os.path.join(work_dir, "xylem_harness.php")
-        with open(script, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(_HARNESS)
-        log_path = os.path.join(work_dir, f"harness_{os.getpid()}.stderr.log")
-        harness = _Harness([php, "-d", "display_startup_errors=stderr", script, resolved, function, str(arg_count)], log_path)
-        try:
-            harness.request(["version"])
-        except RuntimeError:
-            harness.close()
-            raise
-
-        def fn(*args, _harness=harness):
-            encoded = [_encode_arg(item) for item in args]
-            return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
-
-        loaded = Loaded(self.language, path, function, arg_count, fn)
-        self._live[key] = (ident, loaded, harness)
-        return loaded
-
-    def call(self, loaded, args):
-        return loaded.fn(*args)
-
-    def time(self, loaded, cases, iterations=300):
-        if not cases:
-            return None
-        self.load(loaded.source_file, loaded.function_name, loaded.arg_count)
-        harness = self._live[(os.path.abspath(loaded.source_file), loaded.function_name, loaded.arg_count)][2]
-        lines = ["\t".join(_encode_arg(item) for item in (case.get("args") or [])) for case in cases]
-        us = harness.request([f"bench\t{iterations}\t{len(lines)}"] + lines)
-        return round(float(us), 3)
+        write_script(script, _HARNESS)
+        command = [php, "-d", "display_startup_errors=stderr", script, resolved, function, str(arg_count)]
+        return self._start(key, ident, path, function, arg_count, command, work_dir)
 
     def values_equal(self, a, b):
         """PHP strict comparison (===): the types must match. int vs int is
