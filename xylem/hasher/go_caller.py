@@ -8,6 +8,7 @@ import stat
 import subprocess
 
 from . import harness_pool
+from . import multivalue
 
 # Go does not load through ctypes the way C and Rust do. A c-shared Go DLL
 # needs cgo (a C compiler) and starts one Go runtime per DLL, and hash-dir would
@@ -21,6 +22,13 @@ from . import harness_pool
 # rewritten to `package main` in the build copy. Supported types: int32, int,
 # int64, float32, float64, bool. `// xylem:returns optional_bool` on an int
 # return selects the tri-state (1 true, 0 false, -1 None), as in C and Rust.
+#
+# Multi-value results: Go's native multiple results,
+# `func swap(a, b float64) (float64, float64) { return b, a }` (named results
+# such as `(x, y float64)` too), each of a supported type. The harness packs
+# them into a small struct (so the bench sink stays one variable) and replies
+# with a JSON array; the result comes back as a Python list, compared item by
+# item. optional_bool is refused on a multi-value return.
 
 _loaded = {}
 _source_meta = {}
@@ -28,7 +36,7 @@ _resolve_cache = {}
 _call_cache = {}
 _go_name = None
 
-_HARNESS_VERSION = "2"   # 2: adaptive >= 50 ms bench loop
+_HARNESS_VERSION = "3"   # 2: adaptive >= 50 ms bench loop; 3: multi-value results
 
 _GO_TYPES = {
     "int32": "int",
@@ -94,8 +102,20 @@ def _split_params(raw: str):
     return types
 
 
+def _split_results(raw: str):
+    """Go result list inside the parens: `float64, float64` or `x, y float64`."""
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if parts and all(len(part.split()) == 1 for part in parts):
+        return parts
+    return _split_params(raw)
+
+
 def parse_go_signature(text: str, function_name: str, arg_count: int):
-    """Return (ret_kind, ret_type, arg_types) from the Go func declaration."""
+    """Return (ret_kind, ret_type, arg_types) from the Go func declaration.
+
+    For a multi-value return, ret_type is the list of result types and
+    ret_kind the list of their kinds.
+    """
     pattern = re.compile(
         r"^func\s+" + re.escape(function_name) + r"\s*\(([^)]*)\)\s*([^{]*)\{",
         re.MULTILINE,
@@ -105,16 +125,27 @@ def parse_go_signature(text: str, function_name: str, arg_count: int):
         raise RuntimeError(f"Go source has no top-level func {function_name}")
     arg_types = _split_params(match.group(1))
     ret_type = match.group(2).strip()
-    for go_type in arg_types + [ret_type]:
+    multi = ret_type.startswith("(") and ret_type.endswith(")")
+    if multi:
+        ret_type = _split_results(ret_type[1:-1])
+        if len(ret_type) == 1:
+            ret_type, multi = ret_type[0], False
+    ret_types = ret_type if multi else [ret_type]
+    for go_type in arg_types + ret_types:
         if go_type not in _GO_TYPES:
             raise RuntimeError(f"Unsupported Go signature type: {go_type or '(none)'}")
     if len(arg_types) != arg_count:
         raise RuntimeError(
             f"Go func has {len(arg_types)} parameters, but {arg_count} were provided"
         )
-    ret_kind = _GO_TYPES[ret_type]
+    if multi:
+        ret_kind = [_GO_TYPES[go_type] for go_type in ret_types]
+    else:
+        ret_kind = _GO_TYPES[ret_type]
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
+            if multi:
+                raise RuntimeError("optional_bool is not supported on a Go multi-value return")
             if ret_kind != "int":
                 raise RuntimeError("optional_bool needs an int return in Go")
             ret_kind = "optional_bool"
@@ -132,13 +163,16 @@ def _go_arg(index: int, go_type: str) -> str:
     )
 
 
-def _go_format(ret_type: str) -> str:
+def _go_format(ret_type, var: str = "r") -> str:
+    if isinstance(ret_type, list):
+        items = ' + "," + '.join(_go_format(t, f"r.r{i}") for i, t in enumerate(ret_type))
+        return f'"[" + {items} + "]"'
     kind = _GO_TYPES[ret_type]
     if kind == "bool":
-        return "strconv.FormatBool(bool(r))"
+        return f"strconv.FormatBool(bool({var}))"
     if kind == "float":
-        return "xylemFormatFloat(float64(r))"
-    return "strconv.FormatInt(int64(r), 10)"
+        return f"xylemFormatFloat(float64({var}))"
+    return f"strconv.FormatInt(int64({var}), 10)"
 
 
 _HARNESS = """package main
@@ -214,8 +248,8 @@ func xylemPrepare(raw []json.RawMessage) (xylemArgs, error) {
 @PREPARE@	return p, nil
 }
 
-func xylemInvoke(p xylemArgs) @RET@ {
-	return @FUNCTION@(@CALL@)
+@RESULT_DECL@func xylemInvoke(p xylemArgs) @RET@ {
+@INVOKE@
 }
 
 var xylemSink @RET@
@@ -330,11 +364,26 @@ def _harness_source(function_name: str, ret_type: str, arg_types: list) -> str:
     fields = "".join(f"\ta{i} {go_type}\n" for i, go_type in enumerate(arg_types))
     prepare = "".join(_go_arg(i, go_type) for i, go_type in enumerate(arg_types))
     call = ", ".join(f"p.a{i}" for i in range(len(arg_types)))
+    if isinstance(ret_type, list):
+        names = ", ".join(f"r{i}" for i in range(len(ret_type)))
+        result_decl = (
+            "type xylemResult struct {\n"
+            + "".join(f"\tr{i} {t}\n" for i, t in enumerate(ret_type))
+            + "}\n\n"
+        )
+        ret = "xylemResult"
+        invoke = f"\t{names} := {function_name}({call})\n\treturn xylemResult{{{names}}}"
+    else:
+        result_decl = ""
+        ret = ret_type
+        invoke = f"\treturn {function_name}({call})"
     return (
         _HARNESS.replace("@FIELDS@", fields)
         .replace("@PREPARE@", prepare)
         .replace("@COUNT@", str(len(arg_types)))
-        .replace("@RET@", ret_type)
+        .replace("@RESULT_DECL@", result_decl)
+        .replace("@INVOKE@", invoke)
+        .replace("@RET@", ret)
         .replace("@FUNCTION@", function_name)
         .replace("@CALL@", call)
         .replace("@FORMAT@", _go_format(ret_type))
@@ -358,7 +407,11 @@ def _encode_arg(item, kind: str):
     return int(item)
 
 
-def _decode_result(raw, kind: str):
+def _decode_result(raw, kind):
+    if isinstance(kind, list):
+        if not isinstance(raw, list) or len(raw) != len(kind):
+            raise RuntimeError(f"Go harness sent {raw!r} for a {len(kind)}-value result")
+        return [_decode_result(item, k) for item, k in zip(raw, kind)]
     if kind == "optional_bool":
         value = int(raw)
         if value == 1:
@@ -460,7 +513,12 @@ def _evict(live_key, harness):
 
 
 def go_values_equal(result, expected) -> bool:
-    """Exact match for ints, bools, and None; allow tiny float noise."""
+    """Exact match for ints, bools, and None; allow tiny float noise.
+    A multi-value result (a list) is compared item by item."""
+    return multivalue.compare(result, expected, _go_scalar_equal)
+
+
+def _go_scalar_equal(result, expected) -> bool:
     if result == expected:
         return True
     if result is None or expected is None:

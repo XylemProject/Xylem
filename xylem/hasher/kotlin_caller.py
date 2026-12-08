@@ -7,6 +7,8 @@ import subprocess
 from . import harness_pool
 
 from .java_caller import (
+    MULTI_RET,
+    _ARRAY_KIND,
     _Harness,
     _cached_source,
     _decode_result,
@@ -43,6 +45,16 @@ from .java_caller import (
 # Supported types: Int, Long, Short, Byte, Double, Float, Boolean (non-null;
 # they compile to JVM primitives). `// xylem:returns optional_bool` on an
 # integer return selects the tri-state, as in C, Rust, and Java.
+#
+# Multi-value returns: return a `Pair` or `Triple` of the supported types, or
+# a `data class` (any arity, in componentN order) declared in the same file:
+#     fun swap(a: Double, b: Double): Pair<Double, Double> = Pair(b, a)
+#     data class Four(val a: Double, val b: Double, val c: Double, val d: Double)
+# DoubleArray / IntArray / ... and Array<Double> are accepted too. The shared
+# Java harness calls component1..componentN by reflection (arrays in index
+# order) and replies `ok<TAB>m:<N><TAB>v1...<TAB>vN`; Python decodes each
+# item with the scalar rule into a list (java_caller._decode_result via
+# multivalue.decode_tagged) and kotlin_values_equal compares item by item.
 
 _loaded = {}
 _call_cache = {}
@@ -71,6 +83,18 @@ _JAVA_KINDS = {
 
 _SOURCE_STEM = "XylemSource"
 
+_KOTLIN_ARRAYS = {
+    "DoubleArray": "float",
+    "FloatArray": "float",
+    "IntArray": "int",
+    "LongArray": "int",
+    "ShortArray": "int",
+    "ByteArray": "int",
+    "BooleanArray": "bool",
+}
+
+_TUPLE_ARITY = {"Pair": 2, "kotlin.Pair": 2, "Triple": 3, "kotlin.Triple": 3}
+
 
 def kotlin_values_equal(result, expected) -> bool:
     """Same rules as Java: Kotlin Int/Long/Double are JVM int/long/double."""
@@ -82,8 +106,51 @@ def _strip_comments(text: str) -> str:
     return re.sub(r"//[^\n]*", "", text)
 
 
+def _component_kind(kotlin_type: str) -> str:
+    kotlin_type = kotlin_type.strip()
+    if kotlin_type not in _KOTLIN_TO_JAVA:
+        raise RuntimeError(f"Unsupported Kotlin multi-value item type: {kotlin_type}")
+    return _JAVA_KINDS[_KOTLIN_TO_JAVA[kotlin_type]]
+
+
+def _kotlin_multi_return(code: str, ret_type: str):
+    """(ret_kind, accessors) for a Pair/Triple/data class/array return, or None."""
+    if ret_type in _KOTLIN_ARRAYS:
+        return _ARRAY_KIND + _KOTLIN_ARRAYS[ret_type], None
+    generic = re.fullmatch(r"([A-Za-z_][\w.]*)<(.*)>", ret_type)
+    if generic:
+        base, params = generic.group(1), [p for p in generic.group(2).split(",")]
+        if base in ("Array", "kotlin.Array") and len(params) == 1:
+            return _ARRAY_KIND + _component_kind(params[0]), None
+        arity = _TUPLE_ARITY.get(base)
+        if arity is None or len(params) != arity:
+            return None
+        kinds = [_component_kind(p) for p in params]
+        return kinds, [f"component{i + 1}" for i in range(arity)]
+    data = re.search(r"\bdata\s+class\s+" + re.escape(ret_type) + r"\s*\(([^)]*)\)", code)
+    if data is None:
+        return None
+    kinds = []
+    for part in data.group(1).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        _name, colon, kotlin_type = part.partition(":")
+        if not colon:
+            raise RuntimeError(f"Kotlin data class property not understood: {part}")
+        kinds.append(_component_kind(kotlin_type.split("=", 1)[0]))
+    if not kinds:
+        raise RuntimeError(f"Kotlin data class {ret_type} has no properties")
+    return kinds, [f"component{i + 1}" for i in range(len(kinds))]
+
+
 def parse_kotlin_signature(text: str, function_name: str, arg_count: int):
-    """Return (package, facade_class, ret_kind, java_ret, java_args)."""
+    """Return (package, facade_class, ret_kind, java_ret, java_args, accessors).
+
+    For a multi-value return, java_ret is java_caller.MULTI_RET, ret_kind is
+    a list of kinds (Pair/Triple/data class) or "array:<kind>", and accessors
+    lists the componentN names (None for arrays and scalars).
+    """
     code = _strip_comments(text)
     package_match = re.search(r"^\s*package\s+([A-Za-z_][\w.]*)", code, re.MULTILINE)
     package = package_match.group(1) if package_match else ""
@@ -93,7 +160,7 @@ def parse_kotlin_signature(text: str, function_name: str, arg_count: int):
     pattern = re.compile(
         r"^((?:(?:public|internal|private|inline|tailrec|external)\s+)*)fun\s+"
         + re.escape(function_name)
-        + r"\s*\(([^)]*)\)\s*(?::\s*([A-Za-z_][\w.]*\??))?",
+        + r"\s*\(([^)]*)\)\s*(?::\s*([A-Za-z_][\w.]*(?:\s*<[^<>()=]*>)?\??))?",
         re.MULTILINE,
     )
     match = pattern.search(code)
@@ -119,21 +186,27 @@ def parse_kotlin_signature(text: str, function_name: str, arg_count: int):
         if kotlin_type not in _KOTLIN_TO_JAVA:
             raise RuntimeError(f"Unsupported Kotlin signature type: {kotlin_type}")
         java_args.append(_KOTLIN_TO_JAVA[kotlin_type])
-    if ret_type not in _KOTLIN_TO_JAVA:
-        raise RuntimeError(f"Unsupported Kotlin signature type: {ret_type}")
+    accessors = None
+    if ret_type in _KOTLIN_TO_JAVA:
+        java_ret = _KOTLIN_TO_JAVA[ret_type]
+        ret_kind = _JAVA_KINDS[java_ret]
+    else:
+        multi = _kotlin_multi_return(code, re.sub(r"\s+", "", ret_type))
+        if multi is None:
+            raise RuntimeError(f"Unsupported Kotlin signature type: {ret_type}")
+        ret_kind, accessors = multi
+        java_ret = MULTI_RET
     if len(java_args) != arg_count:
         raise RuntimeError(
             f"Kotlin fun has {len(java_args)} parameters, but {arg_count} were provided"
         )
-    java_ret = _KOTLIN_TO_JAVA[ret_type]
-    ret_kind = _JAVA_KINDS[java_ret]
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
             if ret_kind != "int":
                 raise RuntimeError("optional_bool needs an integer return in Kotlin")
             ret_kind = "optional_bool"
             break
-    return package, facade, ret_kind, java_ret, java_args
+    return package, facade, ret_kind, java_ret, java_args, accessors
 
 
 def _close_all():
@@ -180,7 +253,7 @@ def load_kotlin(source_file: str, function_name: str, arg_count: int):
     if entry is not None:
         entry["harness"].close()
         del _loaded[live_key]
-    package, facade, ret_kind, java_ret, java_args = parse_kotlin_signature(
+    package, facade, ret_kind, java_ret, java_args, accessors = parse_kotlin_signature(
         text, function_name, arg_count
     )
     if facade == "XylemHarness":
@@ -218,7 +291,7 @@ def load_kotlin(source_file: str, function_name: str, arg_count: int):
         raise RuntimeError((built.stderr or built.stdout or "Kotlin compile failed").strip())
     harness_src = os.path.join(src_dir, "XylemHarness.java")
     with open(harness_src, "w", encoding="utf-8") as handle:
-        handle.write(_harness_source(package, facade, function_name, java_ret, java_args))
+        handle.write(_harness_source(package, facade, function_name, java_ret, java_args, accessors))
     cp = os.pathsep.join(classpath)
     command = [javac, "-encoding", "UTF-8", "-nowarn", "-cp", cp, "-d", classes_dir, harness_src]
     built = subprocess.run(command, capture_output=True, text=True)

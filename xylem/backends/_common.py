@@ -9,6 +9,9 @@ loaded function, talking the same line protocol as the Ruby and Lua callers:
 - Values are tagged i:/f:/b:/s:/n:. Strings escape backslash, tab, newline
   and carriage return with a backslash. NaN, inf and -inf are spelled out.
 - Replies are one line: `ok<TAB>value` or `err<TAB>message`.
+- A multi-value result (Perl list, PHP array, F# tuple) replies
+  `ok<TAB>m:<N><TAB>v1<TAB>...<TAB>vN`; the Python side decodes it with
+  multivalue.decode_tagged into a list of scalar-decoded items.
 
 This module is the one home for the Python side of that protocol: the value
 codec, the subprocess wrapper (PipeHarness), and HarnessBackend, a
@@ -25,7 +28,7 @@ import math
 import os
 import subprocess
 
-from ..hasher import harness_pool
+from ..hasher import harness_pool, multivalue
 from .base import BackendAdapter, Loaded
 
 _UNESCAPE = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
@@ -218,7 +221,8 @@ class HarnessBackend(BackendAdapter):
                 # Evicted by the pool: reload (one process start) and call that.
                 return self.load(path, function, arg_count).fn(*args)
             encoded = [encode_arg(item, label) for item in args]
-            return decode_result(_harness.request(["\t".join(["call"] + encoded)]), label)
+            reply = _harness.request(["\t".join(["call"] + encoded)])
+            return multivalue.decode_tagged(reply, lambda raw: decode_result(raw, label))
 
         loaded = Loaded(self.language, path, function, arg_count, fn)
         self._live[key] = (ident, loaded, harness)

@@ -20,14 +20,22 @@ lines; values tagged i:/f:/b:/s:/n:. Replies are `ok<TAB>v` or `err<TAB>msg`.
 A Perl scalar with a numeric value comes back as int when Perl holds it as an
 integer, else float; a pure string comes back as str; undef as None; real
 booleans (Perl 5.36+ builtin::is_bool) as bool. References are refused.
+
+Multi-value returns: the sub is called in list context, so a list return
+(`return ($b, $a);`) of two or more scalars comes back as a Python list,
+each item decoded like a scalar result; the reply is `ok<TAB>m:<N><TAB>v1...`.
+A one-element list stays a scalar, an empty list is None, and a returned
+array ref (`return [$b, $a];`) is flattened to a list too. Cases files write
+the expectation as a JSON list.
 """
 import math
 import os
 import shutil
 
+from ...hasher import multivalue
 from .._common import HarnessBackend, harness_digest, write_script
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: list-context calls, multi-value replies
 
 # The loader sub sits above `use strict` so the string eval of the user's
 # source does not inherit the harness's pragmas.
@@ -104,6 +112,19 @@ sub encode {
     return 'f:' . sprintf('%.17g', $v);
 }
 
+# The sub is called in list context. One value is a scalar result (an empty
+# list is undef); two or more are a multi-value reply `m:<N><TAB>v1...`. A
+# lone array ref is flattened the same way. Items must be plain scalars.
+sub encode_result {
+    my @values = @_;
+    if (@values == 1 && ref($values[0]) eq 'ARRAY') {
+        @values = @{$values[0]};
+    } elsif (@values <= 1) {
+        return encode($values[0]);    # scalar, or undef for an empty list
+    }
+    return join("\t", 'm:' . scalar(@values), map { encode($_) } @values);
+}
+
 sub prepare {
     my ($fields, $offset) = @_;
     my $count = @$fields - $offset;
@@ -137,7 +158,7 @@ while (defined(my $line = <STDIN>)) {
         my $op = $fields->[0];
         if ($op eq 'call') {
             my $args = prepare($fields, 1);
-            encode(scalar $FN->(@$args));
+            encode_result($FN->(@$args));
         } elsif ($op eq 'bench') {
             my $loops = $fields->[1] < 1 ? 1 : int($fields->[1]);
             my @cases;
@@ -147,10 +168,10 @@ while (defined(my $line = <STDIN>)) {
                 $case_line =~ s/\r?\n\z//;
                 push @cases, prepare(split_line($case_line), 0);
             }
-            my $sink;
-            $sink = $FN->(@$_) for @cases;    # warm-up pass
+            my @sink;
+            @sink = $FN->(@$_) for @cases;    # warm-up pass (list context, like call)
             my $start = $now->();
-            for (1 .. $loops) { $sink = $FN->(@$_) for @cases }
+            for (1 .. $loops) { @sink = $FN->(@$_) for @cases }
             my $elapsed = $now->() - $start;
             my $n = @cases || 1;
             sprintf('%.17g', $elapsed * 1e6 / ($loops * $n));
@@ -199,6 +220,10 @@ class PerlBackend(HarnessBackend):
         return self._start(key, ident, path, function, arg_count, command, work_dir)
 
     def values_equal(self, a, b):
+        """Lists (multi-value returns) compare item by item with the scalar rule."""
+        return multivalue.compare(a, b, self._scalar_equal)
+
+    def _scalar_equal(self, a, b):
         """Perl scalar semantics: numbers compare numerically (1 == 1.0, and a
         boolean is 1 or 0, as `!!1` / `!!0` are in Perl), with tiny float noise
         allowed; two strings compare exactly; a numeric string against a number

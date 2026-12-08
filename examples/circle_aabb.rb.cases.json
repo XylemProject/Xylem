@@ -1,0 +1,12 @@
+[
+  {"args": [5, 5, 1, 0, 0, 10, 10], "expect": true},
+  {"args": [-5, 5, 1, 0, 0, 10, 10], "expect": false},
+  {"args": [-1, 5, 1, 0, 0, 10, 10], "expect": true},
+  {"args": [-0.5, 5, 1, 0, 0, 10, 10], "expect": true},
+  {"args": [-1, -1, 1, 0, 0, 10, 10], "expect": false},
+  {"args": [-0.5, -0.5, 1, 0, 0, 10, 10], "expect": true},
+  {"args": [5, 12, 2, 0, 0, 10, 10], "expect": true},
+  {"args": [5, 12.5, 2, 0, 0, 10, 10], "expect": false},
+  {"args": [5, 5, 100, 0, 0, 1, 1], "expect": true},
+  {"args": [15, 15, 7.07, 0, 0, 10, 10], "expect": false}
+]

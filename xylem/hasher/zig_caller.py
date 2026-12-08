@@ -6,12 +6,22 @@ import stat
 import subprocess
 import time
 
+from . import multivalue
+
 # Zig builds a C-ABI shared library with no runtime and no C compiler, so it
 # loads through ctypes like C and Rust. The function must be `export fn`.
 # Argument and return types come from the declaration. Supported types:
 # i32/c_int, i64/c_longlong/isize, f32/c_float, f64/c_double, bool.
 # `// xylem:returns optional_bool` on an integer return selects the tri-state
 # (1 true, 0 false, -1 None), as in C and Rust.
+#
+# Multi-value results: Zig has no multiple returns, and an export fn must use
+# the C ABI, so return an `extern struct` by value whose fields are supported
+# scalar types, declared in the same file:
+#     const Vec2 = extern struct { x: f64, y: f64 };
+#     export fn swap(a: f64, b: f64) Vec2 { return .{ .x = b, .y = a }; }
+# The struct maps to a ctypes.Structure restype; its fields, in declaration
+# order, come back as a Python list, compared item by item.
 
 _loaded = {}
 _source_meta = {}
@@ -74,6 +84,31 @@ def _cached_source(resolved: str, ident=None):
     return text, digest
 
 
+def _extern_struct_fields(text: str, type_name: str):
+    """Field types of `const Name = extern struct { a: f64, b: f64 };`, in order.
+
+    Only a plain extern struct of scalar fields is a multi-value return; any
+    other non-scalar return type is refused as before.
+    """
+    match = re.search(
+        r"\bconst\s+" + re.escape(type_name) + r"\s*=\s*extern\s+struct\s*\{([^{}]*)\}",
+        text,
+    )
+    if match is None:
+        raise RuntimeError(f"Unsupported Zig signature type: {type_name}")
+    types = []
+    for part in match.group(1).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise RuntimeError(f"Zig struct field has no type: {part}")
+        types.append(part.split(":", 1)[1].split("=", 1)[0].strip())
+    if not types:
+        raise RuntimeError(f"Zig struct {type_name} has no fields")
+    return types
+
+
 def parse_zig_signature(text: str, function_name: str, arg_count: int):
     """Return (ret_kind, arg_kinds) from `export fn name(a: f64, b: f64) f64`."""
     pattern = re.compile(
@@ -92,16 +127,24 @@ def parse_zig_signature(text: str, function_name: str, arg_count: int):
             raise RuntimeError(f"Zig parameter has no type: {part}")
         arg_types.append(part.split(":", 1)[1].strip())
     ret_type = match.group(2)
-    for zig_type in arg_types + [ret_type]:
+    struct_fields = None
+    if ret_type not in _ZIG_TYPES:
+        struct_fields = _extern_struct_fields(text, ret_type)
+    for zig_type in arg_types + (struct_fields or [ret_type]):
         if zig_type not in _ZIG_TYPES:
             raise RuntimeError(f"Unsupported Zig signature type: {zig_type}")
     if len(arg_types) != arg_count:
         raise RuntimeError(
             f"Zig fn has {len(arg_types)} parameters, but {arg_count} were provided"
         )
-    ret_kind = _ZIG_TYPES[ret_type]
+    if struct_fields is not None:
+        ret_kind = [_ZIG_TYPES[zig_type] for zig_type in struct_fields]
+    else:
+        ret_kind = _ZIG_TYPES[ret_type]
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
+            if struct_fields is not None:
+                raise RuntimeError("optional_bool is not supported on a Zig struct return")
             if ret_kind not in ("int", "int64", "isize"):
                 raise RuntimeError("optional_bool needs an integer return in Zig")
             ret_kind = "optional_bool"
@@ -109,8 +152,11 @@ def parse_zig_signature(text: str, function_name: str, arg_count: int):
     return ret_kind, [_ZIG_TYPES[zig_type] for zig_type in arg_types]
 
 
-def _ctype(kind: str):
+def _ctype(kind):
     import ctypes
+    if isinstance(kind, list):
+        return type("XylemZigResult", (ctypes.Structure,),
+                    {"_fields_": [(f"f{i}", _ctype(k)) for i, k in enumerate(kind)]})
     if kind == "double":
         return ctypes.c_double
     if kind == "float":
@@ -137,7 +183,9 @@ def _encode_arg(item, kind: str):
     return int(item)
 
 
-def _decode_result(raw, kind: str):
+def _decode_result(raw, kind):
+    if isinstance(kind, list):
+        return [_decode_result(getattr(raw, f"f{i}"), k) for i, k in enumerate(kind)]
     if kind == "optional_bool":
         value = int(raw)
         if value == 1:
@@ -160,7 +208,12 @@ def _decode_result(raw, kind: str):
 
 
 def zig_values_equal(result, expected) -> bool:
-    """Exact match for ints, bools, and None; allow tiny float noise."""
+    """Exact match for ints, bools, and None; allow tiny float noise.
+    A struct result (a list here) is compared item by item."""
+    return multivalue.compare(result, expected, _zig_scalar_equal)
+
+
+def _zig_scalar_equal(result, expected) -> bool:
     if result == expected:
         return True
     if result is None or expected is None:

@@ -7,6 +7,7 @@ import stat
 import subprocess
 
 from . import harness_pool
+from . import multivalue
 
 # Julia compiles each method on first call (JIT), and starting julia costs
 # about a second before any user code runs. So, like the Java and C# callers,
@@ -40,8 +41,14 @@ from . import harness_pool
 # comes back as a Python int and any AbstractFloat as a Python float
 # (Float32 and BigFloat are widened/rounded to Float64). Bool is tagged
 # before Integer, so `true` does not come back as 1. Chars and Symbols come
-# back as strings; `missing` comes back as None. Arrays, Rationals, Complex
-# and other values are refused as unsupported.
+# back as strings; `missing` comes back as None. Rationals, Complex, nested
+# Tuples/Arrays and other values are refused as unsupported.
+#
+# Multi-value results: return a Tuple (`(b, a)`, or `return b, a`, which is
+# the same Tuple); a non-empty 1-D Array (`[b, a]`) is accepted too. The
+# harness replies `okm<TAB>v1<TAB>v2...`, each field tagged like a scalar
+# result; Python decodes it to a list compared item by item against the JSON
+# list in the cases file. Empty Tuples/Arrays are refused.
 #
 # Wire protocol, the same framing as Java, C#, Lua and Ruby: one
 # tab-separated line per request. `call<TAB>a0<TAB>a1...` or
@@ -54,7 +61,7 @@ _resolve_cache = {}
 _call_cache = {}
 _julia_name = None
 
-_HARNESS_VERSION = "2"   # 2: bench re-reads args past a barrier, keeps every result
+_HARNESS_VERSION = "3"   # 2: bench re-reads args past a barrier, keeps every result; 3: okm multi-value reply
 
 _JULIA_FLAGS = ["--startup-file=no", "--history-file=no", "--color=no", "--banner=no"]
 
@@ -187,6 +194,14 @@ _xy_encode(v::AbstractChar) = "s:" * _xy_escape(string(v))
 _xy_encode(v::Symbol) = "s:" * _xy_escape(string(v))
 _xy_encode(v) = error("unsupported Julia return type: $(typeof(v))")
 
+# Reply status and body. A non-empty Tuple or vector is a multi-value result:
+# okm plus one tagged field per element. Anything else is ok plus one field.
+_xy_result(v) = ("ok", _xy_encode(v))
+function _xy_result(v::Union{Tuple,AbstractVector})
+    isempty(v) && return ("ok", _xy_encode(v))
+    return ("okm", join((_xy_encode(x) for x in v), "\t"))
+end
+
 _xy_fields(line::AbstractString) = isempty(line) ? SubString{String}[] : split(line, '\t')
 
 function _xy_prepare(fields, offset::Int)
@@ -223,7 +238,7 @@ function _xy_handle(line::AbstractString)
     op = isempty(fields) ? "" : fields[1]
     if op == "call"
         t = _xy_prepare(fields, 1)
-        return _xy_encode(Base.invokelatest(_XY_F, t...))
+        return _xy_result(Base.invokelatest(_XY_F, t...))
     elseif op == "bench"
         loops = max(1, parse(Int, fields[2]))
         n = parse(Int, fields[3])
@@ -244,9 +259,9 @@ function _xy_handle(line::AbstractString)
             total += Base.invokelatest(_xy_bench_one, _XY_F, r, loops)
         end
         us = total / 1000 / (loops * max(1, n))
-        return repr(Float64(us))
+        return ("ok", repr(Float64(us)))
     elseif op == "version"
-        return _xy_clean("julia $(VERSION)")
+        return ("ok", _xy_clean("julia $(VERSION)"))
     end
     error("unknown op $(op)")
 end
@@ -256,7 +271,8 @@ function _xy_main()
         line = chopsuffix(raw, "\r")
         isempty(line) && continue
         try
-            _xy_reply("ok", _xy_handle(line))
+            status, value = _xy_handle(line)
+            _xy_reply(status, value)
         catch e
             _xy_reply("err", _xy_clean(sprint(showerror, e)))
         end
@@ -365,7 +381,13 @@ def _encode_arg(item) -> str:
     raise TypeError(f"Unsupported Julia arg type: {type(item).__name__}")
 
 
-def _decode_result(raw: str):
+def _decode_result(raw):
+    if isinstance(raw, list):
+        return [_decode_scalar(item) for item in raw]
+    return _decode_scalar(raw)
+
+
+def _decode_scalar(raw: str):
     tag, _colon, body = raw.partition(":")
     if tag == "n":
         return None
@@ -414,6 +436,8 @@ class _Harness:
             self.proc.wait()
             raise RuntimeError(f"Julia harness exited: {self._tail()}")
         status, _tab, value = reply.rstrip("\r\n").partition("\t")
+        if status == "okm":
+            return value.split("\t")
         if status != "ok":
             raise RuntimeError(value or reply.strip())
         return value
@@ -471,8 +495,13 @@ def julia_values_equal(result, expected) -> bool:
     Julia's Bool is an Integer (true == 1 in Julia), but the wire keeps Bool
     and Int apart and the case files are typed, so a boolean only matches a
     boolean here, the same rule as the JS, Lua and Ruby callers. nothing
-    only matches None. Strings match exactly.
+    only matches None. Strings match exactly. A multi-value (Tuple) result
+    is compared item by item against a list expectation.
     """
+    return multivalue.compare(result, expected, _julia_scalar_equal)
+
+
+def _julia_scalar_equal(result, expected) -> bool:
     if isinstance(result, bool) or isinstance(expected, bool):
         return isinstance(result, bool) and isinstance(expected, bool) and result == expected
     if result is None or expected is None:

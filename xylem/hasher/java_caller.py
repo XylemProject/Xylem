@@ -26,6 +26,19 @@ from . import harness_pool
 # Wire protocol (no JSON library in the JDK): one tab-separated line per
 # request. `call<TAB>a0<TAB>a1...` or `bench<TAB>loops<TAB>ncases` followed by
 # ncases lines of args. Replies are `ok<TAB>value` or `err<TAB>message`.
+#
+# Multi-value returns: declare a `record` in the source and return it, e.g.
+#     record Pair2(double a, double b) {}
+#     public static Pair2 swap(double a, double b) { return new Pair2(b, a); }
+# (nested in the class or top-level in the same file; components must be the
+# supported types above or their boxed forms). A primitive or boxed array
+# (`double[]`, `Double[]`) is accepted too. The harness enumerates record
+# components in declaration order (array elements in index order) and replies
+# `ok<TAB>m:<N><TAB>v1...<TAB>vN`; Python decodes each item with the scalar
+# rule for its type (multivalue.decode_tagged) into a list, and
+# java_values_equal compares lists item by item (multivalue.compare).
+
+from . import multivalue
 
 _loaded = {}
 _source_meta = {}
@@ -34,7 +47,7 @@ _call_cache = {}
 _java_name = None
 _javac_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: multi-value (record / array) replies
 
 _JAVA_TYPES = {
     "int": "int",
@@ -45,6 +58,23 @@ _JAVA_TYPES = {
     "float": "float",
     "boolean": "bool",
 }
+
+# Boxed forms, accepted only as record components and array elements.
+_JAVA_BOXED = {
+    "Integer": "int",
+    "Long": "int",
+    "Short": "int",
+    "Byte": "int",
+    "Double": "float",
+    "Float": "float",
+    "Boolean": "bool",
+}
+
+# Harness return type for multi-value functions: the result is held as an
+# Object and enumerated by reflection, so the harness never names the user's
+# record type (which may be nested or package-private).
+MULTI_RET = "Object"
+_ARRAY_KIND = "array:"
 
 _PARSE = {
     "int": "Integer.parseInt({s})",
@@ -80,8 +110,68 @@ public final class XylemHarness {
         return @CLASS@.@FUNCTION@(@CALL@);
     }
 
-    static String format(@RET@ r) {
+    static String format(@RET@ r) throws Exception {
         return @FORMAT@;
+    }
+
+    // Multi-value results: accessor names in declaration order (record
+    // components, Kotlin componentN), or null when only arrays are expected.
+    static final String[] ACCESSORS = @ACCESSORS@;
+    static java.lang.reflect.Method[] accessors;
+
+    static String item(Object v) {
+        if (v instanceof Double) {
+            return Double.toString((Double) v);
+        }
+        if (v instanceof Float) {
+            return Double.toString(((Float) v).doubleValue());
+        }
+        return String.valueOf(v);
+    }
+
+    static java.lang.reflect.Method lookup(Class<?> c, String name) throws NoSuchMethodException {
+        java.lang.reflect.Method m;
+        try {
+            m = c.getMethod(name);
+        } catch (NoSuchMethodException e) {
+            m = c.getDeclaredMethod(name);
+        }
+        try {
+            m.setAccessible(true);
+        } catch (RuntimeException e) {
+            // Public accessor on an accessible class still works without it.
+        }
+        return m;
+    }
+
+    static String formatMulti(Object r) throws Exception {
+        if (r == null) {
+            throw new NullPointerException("multi-value return was null");
+        }
+        StringBuilder out = new StringBuilder();
+        if (r.getClass().isArray()) {
+            int n = java.lang.reflect.Array.getLength(r);
+            out.append("m:").append(n);
+            for (int i = 0; i < n; i++) {
+                out.append('\\t').append(item(java.lang.reflect.Array.get(r, i)));
+            }
+            return out.toString();
+        }
+        if (ACCESSORS == null) {
+            throw new IllegalStateException("expected an array return, got " + r.getClass().getName());
+        }
+        if (accessors == null) {
+            java.lang.reflect.Method[] found = new java.lang.reflect.Method[ACCESSORS.length];
+            for (int i = 0; i < ACCESSORS.length; i++) {
+                found[i] = lookup(r.getClass(), ACCESSORS[i]);
+            }
+            accessors = found;
+        }
+        out.append("m:").append(accessors.length);
+        for (java.lang.reflect.Method m : accessors) {
+            out.append('\\t').append(item(m.invoke(r)));
+        }
+        return out.toString();
     }
 
     static String clean(String s) {
@@ -185,8 +275,54 @@ def _cached_source(resolved: str, ident=None):
     return text, digest
 
 
+def _java_params(params: str, what: str) -> list:
+    """[(type, name)] from a Java parameter or record component list."""
+    out = []
+    for part in params.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        bits = [bit for bit in part.split() if bit != "final"]
+        if len(bits) != 2:
+            raise RuntimeError(f"Java {what} not understood: {part}")
+        out.append((bits[0], bits[1]))
+    return out
+
+
+def _java_multi_return(text: str, ret_type: str):
+    """(ret_kind, accessors) for a record or array return, or None if neither.
+
+    ret_kind is a list of per-component kinds for a record, or
+    "array:<kind>" for an array; accessors are the record component names.
+    """
+    if ret_type.endswith("[]"):
+        elem = ret_type[:-2]
+        kind = _JAVA_TYPES.get(elem) or _JAVA_BOXED.get(elem)
+        if kind is None:
+            raise RuntimeError(f"Unsupported Java array element type: {elem}")
+        return _ARRAY_KIND + kind, None
+    record = re.search(r"\brecord\s+" + re.escape(ret_type) + r"\s*\(([^)]*)\)", text)
+    if record is None:
+        return None
+    components = _java_params(record.group(1), "record component")
+    if not components:
+        raise RuntimeError(f"Java record {ret_type} has no components")
+    kinds = []
+    for java_type, _name in components:
+        kind = _JAVA_TYPES.get(java_type) or _JAVA_BOXED.get(java_type)
+        if kind is None:
+            raise RuntimeError(f"Unsupported Java record component type: {java_type}")
+        kinds.append(kind)
+    return kinds, [name for _type, name in components]
+
+
 def parse_java_signature(text: str, class_name: str, function_name: str, arg_count: int):
-    """Return (package, ret_kind, ret_type, arg_types) from the Java source."""
+    """Return (package, ret_kind, ret_type, arg_types, accessors) from the Java source.
+
+    For a multi-value return, ret_type is MULTI_RET, ret_kind is a list of
+    kinds (record) or "array:<kind>", and accessors lists the record component
+    names (None for arrays and scalars).
+    """
     if not re.search(r"\bclass\s+" + re.escape(class_name) + r"\b", text):
         raise RuntimeError(
             f"Java source must declare class {class_name} to match its file name"
@@ -195,41 +331,43 @@ def parse_java_signature(text: str, class_name: str, function_name: str, arg_cou
     package = package_match.group(1) if package_match else ""
     pattern = re.compile(
         r"\bstatic\s+(?:(?:public|protected|final|strictfp|synchronized)\s+)*"
-        r"([A-Za-z_]\w*)\s+" + re.escape(function_name) + r"\s*\(([^)]*)\)"
+        r"([A-Za-z_]\w*(?:\s*\[\s*\])?)\s+" + re.escape(function_name) + r"\s*\(([^)]*)\)"
     )
     match = pattern.search(text)
     if match is None:
         raise RuntimeError(f"Java source has no static method {function_name}")
     if re.search(r"\bprivate\b[^;{()]*\b" + re.escape(function_name) + r"\s*\(", text):
         raise RuntimeError(f"Java method {function_name} must not be private")
-    arg_types = []
-    for part in match.group(2).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        bits = [bit for bit in part.split() if bit != "final"]
-        if len(bits) != 2:
-            raise RuntimeError(f"Java parameter not understood: {part}")
-        arg_types.append(bits[0])
-    ret_type = match.group(1)
-    for java_type in arg_types + [ret_type]:
+    arg_types = [java_type for java_type, _name in _java_params(match.group(2), "parameter")]
+    ret_type = re.sub(r"\s+", "", match.group(1))
+    for java_type in arg_types:
         if java_type not in _JAVA_TYPES:
             raise RuntimeError(f"Unsupported Java signature type: {java_type}")
+    accessors = None
+    if ret_type in _JAVA_TYPES:
+        ret_kind = _JAVA_TYPES[ret_type]
+    else:
+        multi = _java_multi_return(text, ret_type)
+        if multi is None:
+            raise RuntimeError(f"Unsupported Java signature type: {ret_type}")
+        ret_kind, accessors = multi
+        ret_type = MULTI_RET
     if len(arg_types) != arg_count:
         raise RuntimeError(
             f"Java method has {len(arg_types)} parameters, but {arg_count} were provided"
         )
-    ret_kind = _JAVA_TYPES[ret_type]
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
             if ret_kind != "int":
                 raise RuntimeError("optional_bool needs an integer return in Java")
             ret_kind = "optional_bool"
             break
-    return package, ret_kind, ret_type, arg_types
+    return package, ret_kind, ret_type, arg_types, accessors
 
 
 def _java_format(ret_type: str) -> str:
+    if ret_type == MULTI_RET:
+        return "formatMulti(r)"
     if ret_type == "double":
         return "Double.toString(r)"
     if ret_type == "float":
@@ -239,7 +377,12 @@ def _java_format(ret_type: str) -> str:
 
 
 def _harness_source(package: str, class_name: str, function_name: str,
-                    ret_type: str, arg_types: list) -> str:
+                    ret_type: str, arg_types: list, accessors=None) -> str:
+    if accessors:
+        names = ", ".join('"' + name + '"' for name in accessors)
+        accessors_src = "new String[] {" + names + "}"
+    else:
+        accessors_src = "null"
     fields = "".join(f"        {t} a{i};\n" for i, t in enumerate(arg_types))
     prepare = "".join(
         f"        p.a{i} = " + _PARSE[t].format(s=f"raw[offset + {i}].trim()") + ";\n"
@@ -256,6 +399,7 @@ def _harness_source(package: str, class_name: str, function_name: str,
         .replace("@FUNCTION@", function_name)
         .replace("@CALL@", call)
         .replace("@FORMAT@", _java_format(ret_type))
+        .replace("@ACCESSORS@", accessors_src)
     )
 
 
@@ -276,7 +420,25 @@ def _encode_arg(item, kind: str) -> str:
     return str(int(item))
 
 
-def _decode_result(raw: str, kind: str):
+def _decode_result(raw: str, kind):
+    """Decode one reply. kind is a scalar kind, a list of per-item kinds
+    (record / Pair / data class), or "array:<kind>"."""
+    if isinstance(kind, list):
+        if not raw.startswith(multivalue.MULTI_TAG):
+            raise RuntimeError(f"expected a multi-value reply, got {raw!r}")
+        items = multivalue.decode_tagged(raw, str)
+        if len(items) != len(kind):
+            raise RuntimeError(f"expected {len(kind)} values, got {len(items)}")
+        return [_decode_scalar(item, k) for item, k in zip(items, kind)]
+    if kind.startswith(_ARRAY_KIND):
+        if not raw.startswith(multivalue.MULTI_TAG):
+            raise RuntimeError(f"expected a multi-value reply, got {raw!r}")
+        elem = kind[len(_ARRAY_KIND):]
+        return multivalue.decode_tagged(raw, lambda item: _decode_scalar(item, elem))
+    return _decode_scalar(raw, kind)
+
+
+def _decode_scalar(raw: str, kind: str):
     if kind == "optional_bool":
         value = int(raw)
         if value == 1:
@@ -379,8 +541,13 @@ def java_values_equal(result, expected) -> bool:
     """Exact match for ints, booleans, and None; allow tiny float noise.
 
     Java int/long wrap on overflow where Python ints do not; a wrapped result
-    simply fails the exact int match, which is the honest outcome.
+    simply fails the exact int match, which is the honest outcome. Lists
+    (multi-value results) compare item by item with the same rule.
     """
+    return multivalue.compare(result, expected, _java_scalar_equal)
+
+
+def _java_scalar_equal(result, expected) -> bool:
     if result == expected:
         return True
     if result is None or expected is None:
@@ -421,7 +588,7 @@ def load_java(source_file: str, function_name: str, arg_count: int):
         raise RuntimeError(f"Java file name is not a valid class name: {class_name}")
     if class_name == "XylemHarness":
         raise RuntimeError("Java class name XylemHarness is reserved for the harness")
-    package, ret_kind, ret_type, arg_types = parse_java_signature(
+    package, ret_kind, ret_type, arg_types, accessors = parse_java_signature(
         text, class_name, function_name, arg_count
     )
     javac = find_javac()
@@ -442,7 +609,7 @@ def load_java(source_file: str, function_name: str, arg_count: int):
         handle.write(text)
     harness_src = os.path.join(src_dir, "XylemHarness.java")
     with open(harness_src, "w", encoding="utf-8") as handle:
-        handle.write(_harness_source(package, class_name, function_name, ret_type, arg_types))
+        handle.write(_harness_source(package, class_name, function_name, ret_type, arg_types, accessors))
     command = [javac, "-encoding", "UTF-8", "-nowarn", "-d", classes_dir, src_copy, harness_src]
     built = subprocess.run(command, capture_output=True, text=True)
     if built.returncode != 0:

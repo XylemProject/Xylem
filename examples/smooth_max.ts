@@ -1,0 +1,13 @@
+// xylem:job xylem:math.smooth_max
+// xylem:function smooth_max_ts
+
+function _pymax(a: number, b: number): number {
+  // Python max(a, b): keeps a unless b is strictly greater.
+  return b > a ? b : a;
+}
+
+export function smooth_max_ts(a: number, b: number, k: number): number {
+  if (k <= 0) return _pymax(a, b);
+  const h = _pymax(k - Math.abs(a - b), 0) / k;
+  return _pymax(a, b) + h * h * k * 0.25;
+}

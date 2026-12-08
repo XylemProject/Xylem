@@ -7,6 +7,7 @@ import stat
 import subprocess
 
 from . import harness_pool
+from . import multivalue
 
 # Lua is interpreted, so there is no compile step. For each loaded function,
 # load_lua writes a small wrapper script (xylem_harness.lua) and starts one
@@ -36,6 +37,12 @@ from . import harness_pool
 # Wire protocol, the same framing as Java and C#: one tab-separated line per
 # request. `call<TAB>a0<TAB>a1...` or `bench<TAB>loops<TAB>ncases` followed by
 # ncases lines of args. Replies are `ok<TAB>value` or `err<TAB>message`.
+#
+# Multi-value results: use Lua's native multiple returns (`return b, a`), or
+# return a plain sequence table (`return {b, a}`). The harness captures them
+# with table.pack and replies `okm<TAB>v1<TAB>v2...`, each field tagged like a
+# scalar result; Python decodes it to a list compared item by item against
+# the JSON list in the cases file. Exactly one non-table return stays scalar.
 
 _loaded = {}
 _source_meta = {}
@@ -43,7 +50,7 @@ _resolve_cache = {}
 _call_cache = {}
 _lua_name = None
 
-_HARNESS_VERSION = "2"   # 2: adaptive >= 50 ms bench loop
+_HARNESS_VERSION = "3"   # 2: adaptive >= 50 ms bench loop; 3: okm multi-value reply
 
 _LUA_NAMES = ["lua", "lua5.4", "lua54", "lua5.3", "lua53"]
 
@@ -163,6 +170,32 @@ local function encode(v)
   error("unsupported Lua return type: " .. t)
 end
 
+-- A plain sequence table {v1, ..., vn} (n >= 1, no other keys) is a
+-- multi-value result, the same as `return v1, ..., vn`.
+local function as_sequence(v)
+  if type(v) ~= "table" or getmetatable(v) ~= nil then return nil end
+  local len, count = #v, 0
+  if len < 1 then return nil end
+  for _ in pairs(v) do count = count + 1 end
+  if count ~= len then return nil end
+  return v, len
+end
+
+-- Returns reply status and body: ok + one field for a scalar, okm + one
+-- tab-separated field per value for several returns or a sequence table.
+local function encode_results(r)
+  if r.n == 1 then
+    local seq, len = as_sequence(r[1])
+    if not seq then return "ok", encode(r[1]) end
+    r = { n = len, table.unpack(seq, 1, len) }
+  elseif r.n == 0 then
+    return "ok", encode(nil)
+  end
+  local parts = {}
+  for i = 1, r.n do parts[i] = encode(r[i]) end
+  return "okm", table.concat(parts, "\t")
+end
+
 local function split(line)
   local out = {}
   for field in (line .. "\t"):gmatch("(.-)\t") do
@@ -191,7 +224,7 @@ local function handle(line)
   local op = fields[1]
   if op == "call" then
     local args = prepare(fields, 1)
-    return encode(fn(unpack(args, 1, args.n)))
+    return encode_results(table.pack(fn(unpack(args, 1, args.n))))
   elseif op == "bench" then
     local loops = math.max(1, math.tointeger(tonumber(fields[2])) or 1)
     local n = math.tointeger(tonumber(fields[3])) or 0
@@ -226,9 +259,9 @@ local function handle(line)
       loops = math.min(MAX_LOOPS, math.tointeger(nxt) or MAX_LOOPS)
     end
     local us = elapsed * 1e6 / (loops * math.max(1, n))
-    return string.format("%.17g", us)
+    return "ok", string.format("%.17g", us)
   elseif op == "version" then
-    return clean(_VERSION)
+    return "ok", clean(_VERSION)
   end
   error("unknown op " .. tostring(op))
 end
@@ -237,11 +270,11 @@ for raw_line in io.stdin:lines() do
   -- Copy, not reassign: Lua 5.5 makes the loop variable read-only.
   local line = raw_line:gsub("\r$", "")
   if line ~= "" then
-    local ok, result = pcall(handle, line)
+    local ok, status, result = pcall(handle, line)
     if ok then
-      reply("ok", result)
+      reply(status, result)
     else
-      reply("err", clean(result))
+      reply("err", clean(status))
     end
   end
 end
@@ -326,7 +359,13 @@ def _encode_arg(item) -> str:
     raise TypeError(f"Unsupported Lua arg type: {type(item).__name__}")
 
 
-def _decode_result(raw: str):
+def _decode_result(raw):
+    if isinstance(raw, list):
+        return [_decode_scalar(item) for item in raw]
+    return _decode_scalar(raw)
+
+
+def _decode_scalar(raw: str):
     tag, _colon, body = raw.partition(":")
     if tag == "n":
         return None
@@ -375,6 +414,8 @@ class _Harness:
             self.proc.wait()
             raise RuntimeError(f"Lua harness exited: {self._tail()}")
         status, _tab, value = reply.rstrip("\r\n").partition("\t")
+        if status == "okm":
+            return value.split("\t")
         if status != "ok":
             raise RuntimeError(value or reply.strip())
         return value
@@ -430,7 +471,12 @@ def lua_values_equal(result, expected) -> bool:
     noise allowed. Booleans are not numbers in Lua (true ~= 1), so a boolean
     only matches a boolean. Strings match exactly. Lua integers wrap at 64
     bits where Python ints do not; a wrapped result fails, which is honest.
+    A multi-value result is compared item by item against a list expectation.
     """
+    return multivalue.compare(result, expected, _lua_scalar_equal)
+
+
+def _lua_scalar_equal(result, expected) -> bool:
     if isinstance(result, bool) or isinstance(expected, bool):
         return isinstance(result, bool) and isinstance(expected, bool) and result == expected
     if result is None or expected is None:

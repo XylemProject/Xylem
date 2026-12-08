@@ -34,6 +34,19 @@ from . import harness_pool
 # Wire protocol, the same as Java's: one tab-separated line per request.
 # `call<TAB>a0<TAB>a1...` or `bench<TAB>loops<TAB>ncases` followed by ncases
 # lines of args. Replies are `ok<TAB>value` or `err<TAB>message`.
+#
+# Multi-value returns: return a value tuple of the supported types, e.g.
+#     public static (double, double) Swap(double a, double b) => (b, a);
+# (element names such as `(double x, double y)` are allowed). A
+# single-dimension array (`double[]`) is accepted too. The harness enumerates
+# the tuple through System.Runtime.CompilerServices.ITuple (arrays in index
+# order) and replies `ok<TAB>m:<N><TAB>v1...<TAB>vN`; Python decodes each
+# item with the scalar rule for its type (multivalue.decode_tagged) into a
+# list, and cs_values_equal compares lists item by item (multivalue.compare).
+
+from . import multivalue
+
+_ARRAY_KIND = "array:"
 
 _loaded = {}
 _source_meta = {}
@@ -42,7 +55,7 @@ _call_cache = {}
 _dotnet_name = None
 _target_framework = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"   # 2: multi-value (value tuple / array) replies
 _DEFAULT_CLASS = "Xylem"
 
 _CS_TYPES = {
@@ -117,6 +130,53 @@ namespace XylemHarnessNs
         static string Format(@RET@ r)
         {
             return @FORMAT@;
+        }
+
+        static string Item(object v)
+        {
+            if (v is double d)
+            {
+                return d.ToString("R", Inv);
+            }
+            if (v is float f)
+            {
+                return ((double)f).ToString("R", Inv);
+            }
+            if (v is bool b)
+            {
+                return b ? "true" : "false";
+            }
+            return Convert.ToString(v, Inv);
+        }
+
+        // Multi-value results: a value tuple (via ITuple) or an array, as
+        // `m:<N>` followed by N tab-separated items.
+        static string FormatMulti(object r)
+        {
+            if (r == null)
+            {
+                throw new NullReferenceException("multi-value return was null");
+            }
+            var sb = new StringBuilder();
+            if (r is System.Runtime.CompilerServices.ITuple t)
+            {
+                sb.Append("m:").Append(t.Length.ToString(Inv));
+                for (int i = 0; i < t.Length; i++)
+                {
+                    sb.Append('\\t').Append(Item(t[i]));
+                }
+                return sb.ToString();
+            }
+            if (r is Array a)
+            {
+                sb.Append("m:").Append(a.Length.ToString(Inv));
+                foreach (object v in a)
+                {
+                    sb.Append('\\t').Append(Item(v));
+                }
+                return sb.ToString();
+            }
+            throw new InvalidOperationException("not a tuple or array: " + r.GetType().FullName);
         }
 
         static string Clean(string s)
@@ -251,10 +311,34 @@ def _strip_comments(text: str) -> str:
     return re.sub(r"//[^\n]*", "", text)
 
 
+def _cs_multi_return(ret_type: str):
+    """(harness ret_type, ret_kind) for a value tuple or array return.
+
+    ret_kind is a list of per-element kinds for a tuple, "array:<kind>" for
+    an array. Raises for anything else.
+    """
+    compact = re.sub(r"\s+", "", ret_type)
+    if compact.endswith("[]") and compact[:-2] in _CS_TYPES:
+        return compact, _ARRAY_KIND + _CS_TYPES[compact[:-2]]
+    if ret_type.startswith("(") and ret_type.endswith(")"):
+        kinds = []
+        for part in ret_type[1:-1].split(","):
+            bits = part.split()
+            if not bits or len(bits) > 2 or bits[0] not in _CS_TYPES:
+                raise RuntimeError(f"Unsupported C# tuple element: {part.strip()}")
+            kinds.append(_CS_TYPES[bits[0]])
+        if len(kinds) < 2:
+            raise RuntimeError(f"C# tuple return needs at least 2 elements: {ret_type}")
+        return " ".join(ret_type.split()), kinds
+    raise RuntimeError(f"Unsupported C# signature type: {ret_type}")
+
+
 def parse_cs_signature(text: str, function_name: str, arg_count: int):
     """Return (target, ret_kind, ret_type, arg_types) from the C# source.
 
     target is the fully qualified method, e.g. global::My.Ns.Xylem.Add.
+    For a multi-value return, ret_type is the tuple/array type as written and
+    ret_kind is a list of kinds (tuple) or "array:<kind>" (array).
     """
     class_name = _DEFAULT_CLASS
     for line in text.splitlines():
@@ -273,7 +357,7 @@ def parse_cs_signature(text: str, function_name: str, arg_count: int):
     namespace = namespace_match.group(1) if namespace_match else ""
     pattern = re.compile(
         r"((?:\b(?:public|internal|private|protected|static|unsafe|new)\s+)*)"
-        r"\b([A-Za-z_]\w*)\s+" + re.escape(function_name) + r"\s*\(([^)]*)\)"
+        r"(\([^()]*\)|\b[A-Za-z_]\w*(?:\s*\[\s*\])?)\s+" + re.escape(function_name) + r"\s*\(([^)]*)\)"
     )
     match = None
     for candidate in pattern.finditer(code):
@@ -298,14 +382,17 @@ def parse_cs_signature(text: str, function_name: str, arg_count: int):
             raise RuntimeError(f"C# parameter not understood: {part}")
         arg_types.append(bits[0])
     ret_type = match.group(2)
-    for cs_type in arg_types + [ret_type]:
+    for cs_type in arg_types:
         if cs_type not in _CS_TYPES:
             raise RuntimeError(f"Unsupported C# signature type: {cs_type}")
+    if ret_type in _CS_TYPES:
+        ret_kind = _CS_TYPES[ret_type]
+    else:
+        ret_type, ret_kind = _cs_multi_return(ret_type)
     if len(arg_types) != arg_count:
         raise RuntimeError(
             f"C# method has {len(arg_types)} parameters, but {arg_count} were provided"
         )
-    ret_kind = _CS_TYPES[ret_type]
     for line in text.splitlines():
         if line.strip() == "// xylem:returns optional_bool":
             if ret_kind != "int":
@@ -317,6 +404,8 @@ def parse_cs_signature(text: str, function_name: str, arg_count: int):
 
 
 def _cs_format(ret_type: str) -> str:
+    if ret_type not in _CS_TYPES:
+        return "FormatMulti(r)"
     if ret_type == "double":
         return 'r.ToString("R", Inv)'
     if ret_type == "float":
@@ -362,7 +451,25 @@ def _encode_arg(item, kind: str) -> str:
     return str(int(item))
 
 
-def _decode_result(raw: str, kind: str):
+def _decode_result(raw: str, kind):
+    """Decode one reply. kind is a scalar kind, a list of per-item kinds
+    (value tuple), or "array:<kind>"."""
+    if isinstance(kind, list):
+        if not raw.startswith(multivalue.MULTI_TAG):
+            raise RuntimeError(f"expected a multi-value reply, got {raw!r}")
+        items = multivalue.decode_tagged(raw, str)
+        if len(items) != len(kind):
+            raise RuntimeError(f"expected {len(kind)} values, got {len(items)}")
+        return [_decode_scalar(item, k) for item, k in zip(items, kind)]
+    if kind.startswith(_ARRAY_KIND):
+        if not raw.startswith(multivalue.MULTI_TAG):
+            raise RuntimeError(f"expected a multi-value reply, got {raw!r}")
+        elem = kind[len(_ARRAY_KIND):]
+        return multivalue.decode_tagged(raw, lambda item: _decode_scalar(item, elem))
+    return _decode_scalar(raw, kind)
+
+
+def _decode_scalar(raw: str, kind: str):
     if kind == "optional_bool":
         value = int(raw)
         if value == 1:
@@ -476,8 +583,13 @@ def cs_values_equal(result, expected) -> bool:
 
     C# int/long wrap on overflow (unchecked by default) where Python ints do
     not; a wrapped result fails the exact int match, which is the honest
-    outcome. Same rules as java_values_equal.
+    outcome. Same rules as java_values_equal. Lists (multi-value results)
+    compare item by item with the same rule.
     """
+    return multivalue.compare(result, expected, _cs_scalar_equal)
+
+
+def _cs_scalar_equal(result, expected) -> bool:
     if result == expected:
         return True
     if result is None or expected is None:

@@ -7,6 +7,7 @@ import stat
 import subprocess
 
 from . import harness_pool
+from . import multivalue
 
 # JavaScript runs on Node.js, not through ctypes. As with Go, each loaded
 # function gets a small harness: one long-lived `node` process that reads one
@@ -22,6 +23,9 @@ from . import harness_pool
 # whole-number result comes back as a Python int, the same as C double returns.
 # `// xylem:returns optional_bool` maps 1/0/-1 to True/False/None, as in C,
 # Rust, and Go. Args may be numbers, bools, strings, or None (passed as null).
+# Multi-value results: return an array (`return [b, a];`). Each element is
+# encoded like a scalar result and comes back as a Python list, compared item
+# by item against the JSON list in the cases file.
 
 _loaded = {}
 _source_meta = {}
@@ -29,7 +33,7 @@ _resolve_cache = {}
 _call_cache = {}
 _node_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"
 
 # Non-finite numbers do not survive JSON. Both sides tag them.
 _FLOAT_TAG = "__xylem_float__"
@@ -83,6 +87,7 @@ function decodeArg(value) {
 }
 
 function encodeResult(value) {
+  if (Array.isArray(value)) return value.map(encodeResult);
   if (value === undefined) return null;
   if (typeof value === 'number' && !Number.isFinite(value)) {
     if (Number.isNaN(value)) return null;
@@ -189,6 +194,8 @@ def _encode_arg(item):
 
 
 def _decode_result(raw, kind: str):
+    if isinstance(raw, list):
+        return [_decode_result(item, kind) for item in raw]
     if isinstance(raw, dict) and _FLOAT_TAG in raw:
         raw = float(raw[_FLOAT_TAG])
     if kind == "optional_bool":
@@ -296,8 +303,13 @@ def js_values_equal(result, expected) -> bool:
     """Exact match for ints, bools, strings, and None; allow tiny float noise.
 
     Every JS number is a double, so this uses the same abs_tol as
-    c_values_equal for double returns. Bools never match numbers.
+    c_values_equal for double returns. Bools never match numbers. An array
+    result is compared item by item against a list expectation.
     """
+    return multivalue.compare(result, expected, _js_scalar_equal)
+
+
+def _js_scalar_equal(result, expected) -> bool:
     if isinstance(result, bool) or isinstance(expected, bool):
         return result is expected
     if result == expected:

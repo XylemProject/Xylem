@@ -1,0 +1,11 @@
+# xylem:job xylem:math.smootherstep
+# xylem:function smootherstep_pl
+
+sub smootherstep_pl {
+    my ($edge0, $edge1, $x) = @_;
+    my $t = ($x - $edge0) / ($edge1 - $edge0);
+    if (0 <= $t && $t <= 1) {
+        return $t * $t * $t * ($t * ($t * 6 - 15) + 10);
+    }
+    return $t < 0 ? 0 : 1;
+}

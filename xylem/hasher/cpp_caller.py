@@ -12,6 +12,18 @@ import time
 # -1 None). Those markers, and the encode/decode helpers, are shared with
 # c_caller.py so C and C++ cannot drift on numeric semantics. Build flags,
 # caches, and the toolchain are C++'s own.
+#
+# Multi-value results: return a plain struct of int/double fields by value,
+# declared in the same file, and name the struct as the signature's return
+# type:
+#     // xylem:signature Vec2(double, double)
+#     struct Vec2 { double x; double y; };
+#     extern "C" Vec2 swap(double a, double b) { return Vec2{b, a}; }
+# The struct maps to a ctypes.Structure restype; its fields, in declaration
+# order, come back as a Python list, compared item by item. C is unchanged.
+import re
+
+from . import multivalue
 from .c_caller import (
     _SIGNATURE_RE,
     _arg_encoder,
@@ -85,8 +97,55 @@ def _cached_source(resolved: str, ident=None):
     return text, digest
 
 
+_STRUCT_FIELD_TYPES = {"int": "int", "double": "double", "float": "double"}
+
+
+def _struct_fields(text: str, name: str):
+    """(field names, field kinds) of `struct Name { double x; double y; };`."""
+    match = re.search(r"\bstruct\s+" + re.escape(name) + r"\s*\{([^{}]*)\}", text)
+    if match is None:
+        raise RuntimeError(f"Unsupported C++ signature type: {name} (no struct {name} {{...}} in the source)")
+    names, kinds = [], []
+    for decl in match.group(1).split(";"):
+        decl = decl.strip()
+        if not decl:
+            continue
+        words = decl.split(None, 1)
+        if len(words) != 2 or words[0] not in _STRUCT_FIELD_TYPES:
+            raise RuntimeError(f"Unsupported C++ struct field in {name}: {decl}")
+        for field in words[1].split(","):
+            field = field.strip()
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field):
+                raise RuntimeError(f"Unsupported C++ struct field in {name}: {decl}")
+            names.append(field)
+            kinds.append(_STRUCT_FIELD_TYPES[words[0]])
+    if not kinds:
+        raise RuntimeError(f"C++ struct {name} has no fields")
+    return names, kinds
+
+
+def _ret_ctype(ret_kind):
+    if isinstance(ret_kind, tuple):
+        import ctypes
+        _name, fields, kinds = ret_kind
+        return type("XylemCppResult", (ctypes.Structure,),
+                    {"_fields_": [(f, _ctype(k)) for f, k in zip(fields, kinds)]})
+    return _ctype(ret_kind)
+
+
+def _ret_decoder(ret_kind):
+    if isinstance(ret_kind, tuple):
+        _name, fields, kinds = ret_kind
+        decoders = [(f, _result_decoder(k)) for f, k in zip(fields, kinds)]
+        return lambda raw: [decode(getattr(raw, f)) for f, decode in decoders]
+    return _result_decoder(ret_kind)
+
+
 def parse_cpp_signature(text: str, arg_count: int):
-    """Return (return_kind, arg_kinds), using the same markers as C."""
+    """Return (return_kind, arg_kinds), using the same markers as C.
+
+    A struct return gives return_kind = (struct name, field names, field kinds).
+    """
     parsed = None
     for line in text.splitlines():
         match = _SIGNATURE_RE.match(line.strip())
@@ -96,7 +155,12 @@ def parse_cpp_signature(text: str, arg_count: int):
     if parsed is None:
         ret_kind, arg_kinds = "int", ["int"] * arg_count
     else:
-        ret_kind = _normalize_c_type(parsed.group(1))
+        ret_name = parsed.group(1)
+        if ret_name.strip().lower() in ("int", "double", "float"):
+            ret_kind = _normalize_c_type(ret_name)
+        else:
+            fields, kinds = _struct_fields(text, ret_name)
+            ret_kind = (ret_name, fields, kinds)
         raw_args = parsed.group(2).strip()
         if not raw_args:
             arg_kinds = []
@@ -107,13 +171,16 @@ def parse_cpp_signature(text: str, arg_count: int):
                 f"C++ signature has {len(arg_kinds)} argument types, but {arg_count} were provided"
             )
     if _optional_bool_in_text(text):
+        if isinstance(ret_kind, tuple):
+            raise RuntimeError("optional_bool is not supported on a C++ struct return")
         ret_kind = "optional_bool"
     return ret_kind, arg_kinds
 
 
 def cpp_values_equal(result, expected) -> bool:
-    """Same as C for primitives: exact for ints and None, tiny float noise allowed."""
-    return c_values_equal(result, expected)
+    """Same as C for primitives: exact for ints and None, tiny float noise allowed.
+    A struct result (a list here) is compared item by item."""
+    return multivalue.compare(result, expected, c_values_equal)
 
 
 def load_cpp(source_file: str, function_name: str, arg_count: int):
@@ -161,10 +228,10 @@ def load_cpp(source_file: str, function_name: str, arg_count: int):
         raise RuntimeError(
             f'C++ symbol {function_name} not exported; declare it extern "C"'
         )
-    raw_fn.restype = _ctype(ret_kind)
+    raw_fn.restype = _ret_ctype(ret_kind)
     raw_fn.argtypes = [_ctype(kind) for kind in arg_kinds]
     encoders = [_arg_encoder(kind) for kind in arg_kinds]
-    decoder = _result_decoder(ret_kind)
+    decoder = _ret_decoder(ret_kind)
 
     def wrapper(*args, _fn=raw_fn, _encoders=encoders, _decoder=decoder):
         encoded = [encode(item) for encode, item in zip(_encoders, args)]
@@ -200,6 +267,23 @@ def call_cpp(source_file: str, function_name: str, args: list):
 _bench_libs = {}
 
 
+def _struct_bench_source(source: str, ret_kind) -> str:
+    """Adapt native_bench's scalar bench loop to a struct result: hold it in a
+    struct, keep it in memory (not a register), and sink its first field.
+    native_bench.py stays untouched, so C is unaffected."""
+    name, fields, _kinds = ret_kind
+    edits = [
+        ("    double xy_r = 0;", f"    {name} xy_r{{}};"),
+        ('"r,m"(xy_r)', '"m"(xy_r)'),
+        ("*xy_sink = (double)xy_r;", f"*xy_sink = (double)xy_r.{fields[0]};"),
+    ]
+    for old, new in edits:
+        if source.count(old) != 1:
+            raise RuntimeError(f"C++ struct bench: native_bench output changed near {old!r}")
+        source = source.replace(old, new)
+    return source
+
+
 def _cpp_bench_fn(resolved: str, function_name: str, ret_kind: str, arg_kinds: list):
     """Build (once per source digest) the bench-only DLL: the source plus a
     native timing loop (see native_bench.py). The load() DLL is not touched."""
@@ -215,10 +299,13 @@ def _cpp_bench_fn(resolved: str, function_name: str, ret_kind: str, arg_kinds: l
     build_dir = os.path.join(os.getcwd(), "build")
     os.makedirs(build_dir, exist_ok=True)
     safe = native_bench.safe_name(function_name)
-    ret_type = "double" if ret_kind == "double" else "int"
+    ret_type = "double" if ret_kind == "double" or isinstance(ret_kind, tuple) else "int"
     bench_src = os.path.join(build_dir, f"xylem_cppbench_{safe}_{digest}.cpp")
+    source = native_bench.c_family_source(resolved, function_name, ret_type, arg_kinds, cplusplus=True)
+    if isinstance(ret_kind, tuple):
+        source = _struct_bench_source(source, ret_kind)
     with open(bench_src, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(native_bench.c_family_source(resolved, function_name, ret_type, arg_kinds, cplusplus=True))
+        handle.write(source)
     base = [gpp, _CPP_OPT, f"-std={_CPP_STD}", "-shared"]
     built = None
     for suffix in ("", f"_{os.getpid()}"):

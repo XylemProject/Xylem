@@ -1,0 +1,14 @@
+[
+  {"args": [0], "expect": 1},
+  {"args": [1], "expect": 1},
+  {"args": [2], "expect": 2},
+  {"args": [3], "expect": 4},
+  {"args": [4], "expect": 4},
+  {"args": [5], "expect": 8},
+  {"args": [17], "expect": 32},
+  {"args": [1000], "expect": 1024},
+  {"args": [1024], "expect": 1024},
+  {"args": [1025], "expect": 2048},
+  {"args": [-5], "expect": 1},
+  {"args": [65537], "expect": 131072}
+]

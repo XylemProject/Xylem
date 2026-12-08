@@ -1,0 +1,22 @@
+<?php
+// xylem:job xylem:math.bounce_in
+// xylem:function bounce_in_php
+
+function bounce_in_php_bounce_out($t)
+{
+    if ($t < 1 / 2.75) {
+        return 7.5625 * $t * $t;
+    }
+    if ($t < 2 / 2.75) {
+        return 7.5625 * ($t - 1.5 / 2.75) ** 2 + 0.75;
+    }
+    if ($t < 2.5 / 2.75) {
+        return 7.5625 * ($t - 2.25 / 2.75) ** 2 + 0.9375;
+    }
+    return 7.5625 * ($t - 2.625 / 2.75) ** 2 + 0.984375;
+}
+
+function bounce_in_php($t)
+{
+    return 1 - bounce_in_php_bounce_out(1 - $t);
+}

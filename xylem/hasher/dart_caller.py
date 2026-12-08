@@ -9,6 +9,7 @@ import stat
 import subprocess
 
 from . import harness_pool
+from . import multivalue
 
 # Dart runs in JIT mode here (`dart run`), no AOT compile step. For each loaded
 # function, load_dart generates a wrapper script (xylem_harness.dart) with its
@@ -42,6 +43,12 @@ from . import harness_pool
 # tab-separated line per request with tagged values (i:, f:, b:, s:, n:).
 # `call<TAB>a0<TAB>a1...` or `bench<TAB>loops<TAB>ncases` followed by ncases
 # lines of args. Replies are `ok<TAB>value` or `err<TAB>message`.
+#
+# Multi-value results: return a Dart 3 positional record of supported types,
+# `(double, double) swap(double a, double b) => (b, a);` (field names such as
+# `(double x, double y)` are allowed; named `{...}` fields are not). The
+# wrapper sends `ok<TAB>m:<n><TAB>v1...<TAB>vn` (multivalue.decode_tagged) and
+# the result comes back as a Python list, compared item by item.
 
 _loaded = {}
 _source_meta = {}
@@ -49,7 +56,7 @@ _resolve_cache = {}
 _call_cache = {}
 _dart_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"
 
 _DART_TYPES = {"int", "double", "num", "bool", "String"}
 
@@ -151,6 +158,8 @@ XylemArgs xylemPrepare(List<String> f) {
 
 @RET@ xylemInvoke(XylemArgs p) => xsrc.@FUNCTION@(@CALL@);
 
+String xylemEncodeResult(@RET@ r) => @ENCODE@;
+
 Object? xylemSink;
 
 String xylemBench(List<XylemArgs> cases, int loops) {
@@ -185,7 +194,7 @@ Future<void> xylemServe() async {
       final fields = xylemSplit(line);
       switch (fields[0]) {
         case 'call':
-          value = xylemEncode(xylemInvoke(xylemPrepare(fields.sublist(1))));
+          value = xylemEncodeResult(xylemInvoke(xylemPrepare(fields.sublist(1))));
           break;
         case 'bench':
           final loops = xmath.max(1, int.parse(fields[1]));
@@ -315,7 +324,7 @@ def parse_dart_signature(text: str, function_name: str, arg_count: int):
         if re.match(r"\s*part\s+of\b", line):
             raise RuntimeError("Dart source is a `part of` file, not a library")
     pattern = re.compile(
-        r"^(?:external\s+)?([A-Za-z_][\w<>,? ]*?)\s+" + re.escape(function_name)
+        r"^(?:external\s+)?(\([^()]*\)|[A-Za-z_][\w<>,? ]*?(?=\s))\s*" + re.escape(function_name)
         + r"\s*(<[^>(]*>)?\s*\(([^)]*)\)\s*(async\b|sync\*|async\*)?",
         re.MULTILINE,
     )
@@ -329,7 +338,9 @@ def parse_dart_signature(text: str, function_name: str, arg_count: int):
     ret_text = match.group(1).strip()
     if ret_text == "void":
         raise RuntimeError("Dart function returns void; nothing to compare")
-    _parse_type(ret_text)
+    record_fields(ret_text)
+    if not ret_text.startswith("("):
+        _parse_type(ret_text)
     arg_types = _split_params(match.group(3))
     if len(arg_types) != arg_count:
         raise RuntimeError(
@@ -338,8 +349,37 @@ def parse_dart_signature(text: str, function_name: str, arg_count: int):
     return ret_text, arg_types
 
 
+def record_fields(ret_text: str) -> int:
+    """0 for a scalar return type; the field count for a positional record
+    return type such as `(double, double)` or `(double x, double y)`."""
+    if not ret_text.startswith("("):
+        return 0
+    inner = ret_text[1:-1].strip()
+    if "{" in inner or "}" in inner:
+        raise RuntimeError(f"Dart record returns must be positional, not named: {ret_text}")
+    parts = [part.strip() for part in inner.split(",")]
+    if parts and parts[-1] == "":
+        parts.pop()
+    if len(parts) < 2 or any(not part for part in parts):
+        raise RuntimeError(f"Dart record return needs two or more fields: {ret_text}")
+    for part in parts:
+        words = part.split()
+        if len(words) not in (1, 2):
+            raise RuntimeError(f"Unsupported Dart record field: {part}")
+        _parse_type(words[0])
+    return len(parts)
+
+
 def _dart_type(base: str, nullable: bool) -> str:
     return base + ("?" if nullable else "")
+
+
+def _encode_expr(ret_type: str) -> str:
+    count = record_fields(ret_type)
+    if not count:
+        return "xylemEncode(r)"
+    items = ", ".join(f"xylemEncode(r.${i})" for i in range(1, count + 1))
+    return f"'m:{count}\\t' + [{items}].join('\\t')"
 
 
 def _harness_source(source_uri: str, function_name: str, ret_type: str, arg_types: list) -> str:
@@ -356,6 +396,7 @@ def _harness_source(source_uri: str, function_name: str, ret_type: str, arg_type
         .replace("@PREPARE@", prepare)
         .replace("@COUNT@", str(len(arg_types)))
         .replace("@RET@", ret_type)
+        .replace("@ENCODE@", _encode_expr(ret_type))
         .replace("@FUNCTION@", function_name)
         .replace("@CALL@", call)
     )
@@ -527,8 +568,13 @@ def dart_values_equal(result, expected) -> bool:
     1 == 1.0 is true), with tiny float noise allowed. ints are 64-bit and
     wrap on overflow, so int vs int is exact and a wrapped result fails.
     bool is not a number in Dart, so a boolean only matches a boolean. null
-    (or NaN) only matches None. Strings match exactly.
+    (or NaN) only matches None. Strings match exactly. A record result
+    (a list here) is compared item by item against a list expectation.
     """
+    return multivalue.compare(result, expected, _dart_scalar_equal)
+
+
+def _dart_scalar_equal(result, expected) -> bool:
     if isinstance(result, bool) or isinstance(expected, bool):
         return isinstance(result, bool) and isinstance(expected, bool) and result == expected
     if result is None or expected is None:
@@ -599,7 +645,7 @@ def load_dart(source_file: str, function_name: str, arg_count: int):
         if harness_pool.evicted(_harness):
             return call_dart(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
-        return _decode_result(_harness.request(["\t".join(["call"] + encoded)]))
+        return multivalue.decode_tagged(_harness.request(["\t".join(["call"] + encoded)]), _decode_result)
 
     _loaded[live_key] = {
         "ident": ident,

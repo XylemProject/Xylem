@@ -1,0 +1,19 @@
+// xylem:job xylem:math.wrap_positive
+// xylem:function wrap_positive_js
+
+function _pymod(a, b) {
+  // Python float %: the result takes the sign of the divisor.
+  let m = a % b;
+  if (m !== 0) {
+    if ((b < 0) !== (m < 0)) m += b;
+  } else {
+    m = b < 0 ? -0 : 0;
+  }
+  return m;
+}
+
+function wrap_positive_js(x, period) {
+  return _pymod(x, period);
+}
+
+module.exports = { wrap_positive_js };

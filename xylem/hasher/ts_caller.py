@@ -37,6 +37,11 @@ from .js_caller import (
 # build/, so relative imports inside a non-exporting source will not resolve;
 # export the function to avoid that.
 #
+# Multi-value results: return an array or tuple type
+# (`function swap(a: number, b: number): [number, number] { return [b, a]; }`).
+# Each element is encoded like a scalar result and decoded by the shared JS
+# codec into a Python list, compared item by item.
+#
 # Deno is started with --no-prompt (a permission prompt would read the
 # protocol pipe), --no-remote and --no-npm (this caller does not download
 # code), --no-lock (no lockfile writes), and --allow-read only.
@@ -47,7 +52,7 @@ _resolve_cache = {}
 _call_cache = {}
 _deno_name = None
 
-_HARNESS_VERSION = "1"
+_HARNESS_VERSION = "2"
 
 _FALLBACK_EXPORT = "__xylem_fn__"
 
@@ -116,6 +121,7 @@ function decodeArg(value: unknown): unknown {
 }
 
 function encodeResult(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(encodeResult);
   if (value === undefined) return null;
   if (value !== null && typeof value === "object" && typeof (value as { then?: unknown }).then === "function") {
     throw new Error("async functions are not supported; return a value, not a Promise");

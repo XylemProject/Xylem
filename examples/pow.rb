@@ -1,0 +1,15 @@
+# xylem:job xylem:math.pow
+# xylem:function pow_rb
+
+# Python **: Integer ** negative Integer gives a Float (Ruby would give a Rational).
+def xylem_pow(a, b)
+  if a.is_a?(Integer) && b.is_a?(Integer)
+    return a**b if b >= 0
+    return a.to_f**b
+  end
+  a.to_f**b.to_f
+end
+
+def pow_rb(x, y)
+  xylem_pow(x, y)
+end

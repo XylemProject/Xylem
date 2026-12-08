@@ -7,7 +7,7 @@ import shutil
 import stat
 import subprocess
 
-from . import harness_pool
+from . import harness_pool, multivalue
 
 # Nim compiles to C and then to a native binary (gcc on the laptop). Like the
 # Go caller, each loaded function gets a small harness executable built once
@@ -36,6 +36,13 @@ from . import harness_pool
 # tab-separated line per request with tagged values (i:, f:, b:, n:).
 # `call<TAB>a0<TAB>a1...` or `bench<TAB>loops<TAB>ncases` followed by ncases
 # lines of args. Replies are `ok<TAB>value` or `err<TAB>message`.
+#
+# Multi-value results: return a Nim tuple of supported types,
+# `proc swap(a, b: float): (float, float) = (b, a)`. Named tuples work too:
+# `(x, y: float)` or `tuple[x, y: float]`. A tuple needs at least two fields
+# and cannot be nested or used with optional_bool. The harness sends
+# `ok<TAB>m:<n><TAB>v1...<TAB>vn` (multivalue.decode_tagged), and the result
+# comes back as a Python list, compared item by item.
 
 _loaded = {}
 _source_meta = {}
@@ -43,7 +50,7 @@ _resolve_cache = {}
 _call_cache = {}
 _nim_name = None
 
-_HARNESS_VERSION = "2"   # 2: bench keeps every result (volatile load/store)
+_HARNESS_VERSION = "4"   # 2: bench keeps every result (volatile load/store); 3: tuple returns; 4: volatile args pointer (4+ args)
 
 _NIM_TYPES = {
     "int": "int",
@@ -140,18 +147,24 @@ proc xylemSplit(line: string): seq[string] =
   if line.len == 0: newSeq[string]() else: line.split('\\t')
 
 proc xylemBench(cases: seq[XylemArgs], loops: int): string =
-  # Keep every result: a volatile load of each case's args (so the C compiler
-  # cannot treat them as loop invariant and hoist the call) and a volatile
-  # store of each result (so no call is dropped as a dead store).
+  # Keep every result: a volatile load of a pointer to each case's args (so
+  # the C compiler cannot treat them as loop invariant and hoist the call) and
+  # a volatile store of each result (so no call is dropped as a dead store).
+  # The pointer, not the args object, is loaded volatile: Nim passes an args
+  # object over 24 bytes (4+ float args) by pointer, and volatileLoad of such
+  # an object generates C that does not compile.
   var xs = cases
+  var px = newSeq[ptr XylemArgs](xs.len)
   for i in 0 ..< xs.len:
-    volatileStore(addr xylemSink, xylemInvoke(volatileLoad(addr xs[i])))
+    px[i] = addr xs[i]
+  for i in 0 ..< xs.len:
+    volatileStore(addr xylemSink, xylemInvoke(volatileLoad(addr px[i])[]))
   let n = max(1, xs.len)
   let rounds = max(1, loops)
   let start = getMonoTime()
   for r in 0 ..< rounds:
     for i in 0 ..< xs.len:
-      volatileStore(addr xylemSink, xylemInvoke(volatileLoad(addr xs[i])))
+      volatileStore(addr xylemSink, xylemInvoke(volatileLoad(addr px[i])[]))
   let ns = inNanoseconds(getMonoTime() - start)
   $(float64(ns) / 1000.0 / float64(rounds * n))
 
@@ -258,11 +271,33 @@ def _split_params(raw: str):
     return types
 
 
+def _tuple_fields(ret_type: str):
+    """Field types of a tuple return type, or None for a scalar.
+
+    `(float, int)` -> ["float", "int"]; `(x, y: float)` and
+    `tuple[x, y: float]` -> ["float", "float"].
+    """
+    if ret_type.startswith("("):
+        inner = ret_type[1:-1]
+    elif ret_type.startswith("tuple"):
+        inner = ret_type[ret_type.index("[") + 1:-1]
+    else:
+        return None
+    if ":" in inner:
+        fields = _split_params(inner)
+    else:
+        fields = [part.strip() for part in inner.split(",") if part.strip()]
+    if len(fields) < 2:
+        raise RuntimeError(f"Nim tuple return needs at least two fields: {ret_type}")
+    return fields
+
+
 def parse_nim_signature(text: str, function_name: str, arg_count: int):
     """Return (ret_kind, ret_type, arg_types) from the top-level proc/func."""
     pattern = re.compile(
         r"^(?:proc|func)\s+" + re.escape(function_name)
-        + r"\s*\*?\s*(\[[^\]]*\])?\s*(?:\(([^)]*)\))?\s*(?::\s*([A-Za-z0-9_]+))?",
+        + r"\s*\*?\s*(\[[^\]]*\])?\s*(?:\(([^)]*)\))?\s*"
+        + r"(?::\s*(\([^)]*\)|tuple\s*\[[^\]]*\]|[A-Za-z0-9_]+))?",
         re.MULTILINE,
     )
     match = pattern.search(text)
@@ -272,13 +307,20 @@ def parse_nim_signature(text: str, function_name: str, arg_count: int):
         raise RuntimeError(f"Generic Nim procs are not supported: {function_name}{match.group(1)}")
     arg_types = _split_params(match.group(2) or "")
     ret_type = match.group(3) or ""
-    for nim_type in arg_types + [ret_type]:
+    ret_fields = _tuple_fields(ret_type)
+    for nim_type in arg_types + (ret_fields if ret_fields is not None else [ret_type]):
         if nim_type not in _NIM_TYPES:
             raise RuntimeError(f"Unsupported Nim signature type: {nim_type or '(none)'}")
     if len(arg_types) != arg_count:
         raise RuntimeError(
             f"Nim proc has {len(arg_types)} parameters, but {arg_count} were provided"
         )
+    if ret_fields is not None:
+        # A tuple: ret_type stays the source's own type text, so named tuples
+        # keep their field names in the harness.
+        if any(line.strip() == "# xylem:returns optional_bool" for line in text.splitlines()):
+            raise RuntimeError("optional_bool is not supported on a Nim tuple return")
+        return "tuple", ret_type, arg_types
     ret_kind = _NIM_TYPES[ret_type]
     for line in text.splitlines():
         if line.strip() == "# xylem:returns optional_bool":
@@ -294,13 +336,30 @@ def _nim_arg(index: int, nim_type: str) -> str:
     return f"  result.a{index} = {nim_type}({reader}(fields[offset + {index}]))\n"
 
 
-def _nim_format(ret_type: str) -> str:
+def _nim_format_value(ret_type: str, expr: str) -> str:
     kind = _NIM_TYPES[ret_type]
     if kind == "bool":
-        return 'if r: "b:true" else: "b:false"'
+        return f'(if {expr}: "b:true" else: "b:false")'
     if kind == "float":
-        return "xylemFormatFloat(float64(r))"
-    return '"i:" & $int64(r)'
+        return f"xylemFormatFloat(float64({expr}))"
+    return f'("i:" & $int64({expr}))'
+
+
+def _nim_format(ret_type: str) -> str:
+    fields = _tuple_fields(ret_type)
+    if fields is None:
+        # Scalar: unchanged from harness version 2.
+        kind = _NIM_TYPES[ret_type]
+        if kind == "bool":
+            return 'if r: "b:true" else: "b:false"'
+        if kind == "float":
+            return "xylemFormatFloat(float64(r))"
+        return '"i:" & $int64(r)'
+    # Tuple: `m:<n>` then each field with the scalar formatting, tab-separated.
+    parts = ' & "\\t" & '.join(
+        _nim_format_value(nim_type, f"r[{i}]") for i, nim_type in enumerate(fields)
+    )
+    return f'"m:{len(fields)}\\t" & {parts}'
 
 
 def _harness_source(function_name: str, ret_type: str, arg_types: list) -> str:
@@ -448,8 +507,13 @@ def nim_values_equal(result, expected) -> bool:
     wrapping). Floats are IEEE doubles; float32 results are widened, and
     int vs float compares by value with tiny noise allowed. bool is its own
     type in Nim, not an integer, so a boolean only matches a boolean. None
-    (NaN or an optional_bool -1) only matches None.
+    (NaN or an optional_bool -1) only matches None. A tuple result is a list
+    and matches a list of the same length, item by item with these rules.
     """
+    return multivalue.compare(result, expected, _nim_scalar_equal)
+
+
+def _nim_scalar_equal(result, expected) -> bool:
     if isinstance(result, bool) or isinstance(expected, bool):
         return isinstance(result, bool) and isinstance(expected, bool) and result == expected
     if result is None or expected is None:
@@ -544,7 +608,10 @@ def load_nim(source_file: str, function_name: str, arg_count: int):
         if harness_pool.evicted(_harness):
             return call_nim(source_file, function_name, list(args))
         encoded = [_encode_arg(item, kind) for item, kind in zip(args, _kinds)]
-        return _decode_result(_harness.request(["\t".join(["call"] + encoded)]), _ret)
+        return multivalue.decode_tagged(
+            _harness.request(["\t".join(["call"] + encoded)]),
+            lambda raw: _decode_result(raw, _ret),
+        )
 
     _loaded[live_key] = {
         "ident": ident,
