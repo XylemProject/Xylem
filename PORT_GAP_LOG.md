@@ -5,6 +5,31 @@ Newest first. A gap is closed by the task named in its entry, and the entry then
 
 ---
 
+## 2026-12-08 · The last 6 Rust integer-only ports (closed)
+
+**Recorded and closed by:** task 2026-12-08-1502-xylem-rust-float-fix-remaining-6-ports (same pattern as 1226 / 1240)
+
+**Closed.** `math.abs_value`, `math.max_value`, `math.min_value`, `math.sign`, `math.square` and `util.clamp` took
+`i32` in Rust. Each is now `f64` in and `f64` out, a line-for-line transcription of the Python reference's
+comparisons (not Rust's `f64::abs` / `max` / `min` / `signum` / `clamp`, which differ from Python on NaN and -0.0).
+Checked against the live Python reference on a float grid with NaN / ±inf / ±0.0 and on an integer grid
+(`xylem/backends/rust/tests/test_float_ports_six.py`). The integer grid also caught a latent bug: the old `square`
+wrapped `i32` for |x| > 46340.
+
+Five of them now pass the chain runner's type rule. `math.sign` passes the port signature check, but its Python
+reference always returns an int (-1 / 0 / 1), and only floats may cross a chain handoff (spec rule 4), so it can't
+be a chain step in any language. That is by design, not a gap. Its Rust port returns `f64` because the Rust adapter
+only passes float args to a function with a float return. No bundled chain uses any of the 6, so no chain setup changed.
+
+**Not touched:** the C and C++ ports of these 6 jobs are still `int`. They are outside this Rust-only task.
+
+**Status:** closed once task 1502 is pushed. With 1226 and 1240, no Rust port takes `i32` where its Python reference
+takes floats. The 21 Rust ports `PortIndex.signature_problem` still flags are all `f64` in with a `bool` (or
+approx_equal's optional-bool `i32`) return, kept out of chains by rule 4, plus `next_power_of_two` /
+`is_power_of_two`, which are integer-domain in Python too.
+
+---
+
 ## 2026-12-08 · 13 more Rust ports were integer-only (closed), and what is still open
 
 **Recorded and closed by:** task 2026-12-08-1240-xylem-rust-float-fix-remaining-14-ports (same pattern as 1226)
@@ -28,6 +53,7 @@ uses them. `math.next_power_of_two` / `math.is_power_of_two` are integer-domain 
 floats), so they aren't gaps.
 
 **Status:** the 13 are closed once task 1240 is pushed. The six above stay open until a task takes them.
+Closed by task 2026-12-08-1502-xylem-rust-float-fix-remaining-6-ports (entry above).
 
 ---
 
