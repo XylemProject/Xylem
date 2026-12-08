@@ -1,9 +1,10 @@
 // xylem:job xylem:math.approach
 // xylem:function approach_rs
 
+// f64 so float inputs match the Python reference; integer inputs still come back exact (|x| < 2**53).
 #[no_mangle]
-pub extern "C" fn approach_rs(current: i32, target: i32, mut step: i32) -> i32 {
-    if step < 0 {
+pub extern "C" fn approach_rs(current: f64, target: f64, mut step: f64) -> f64 {
+    if step < 0.0 {
         step = -step;
     }
     if current < target {

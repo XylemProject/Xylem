@@ -1,0 +1,151 @@
+{
+ "_about": "Float cases for the Rust approach/wrap_value ports. Every args/expect pair is a step of a bundled chain (xylem/chains_v2/chains): args from the chain inputs, literals or earlier trace values; expect is the Python-truth trace value from _python_truth.json. Nothing here is invented.",
+ "approach": [
+  {
+   "args": [
+    0.7322878714503505,
+    8.0,
+    0.1
+   ],
+   "expect": 0.8322878714503504,
+   "source": "C2-scalar-short case 0 step s2"
+  },
+  {
+   "args": [
+    -8.332916204876003,
+    3.25,
+    0.1
+   ],
+   "expect": -8.232916204876004,
+   "source": "C2-scalar-short case 1 step s2"
+  },
+  {
+   "args": [
+    5.7184962249618865,
+    -7.0,
+    0.1
+   ],
+   "expect": 5.618496224961887,
+   "source": "C2-scalar-short case 2 step s2"
+  },
+  {
+   "args": [
+    1.5228839959828235,
+    1.75,
+    0.1
+   ],
+   "expect": 1.6228839959828236,
+   "source": "C2-scalar-short case 3 step s2"
+  },
+  {
+   "args": [
+    0.6199500046927053,
+    0.0,
+    0.25
+   ],
+   "expect": 0.36995000469270534,
+   "source": "C6-deep24 case 0 step s2"
+  },
+  {
+   "args": [
+    1.3636890671516413,
+    1.0,
+    0.05
+   ],
+   "expect": 1.3136890671516412,
+   "source": "C6-deep24 case 0 step s23"
+  },
+  {
+   "args": [
+    12.345012498826824,
+    0.0,
+    0.25
+   ],
+   "expect": 12.095012498826824,
+   "source": "C6-deep24 case 1 step s2"
+  },
+  {
+   "args": [
+    1.064935621318521,
+    1.0,
+    0.05
+   ],
+   "expect": 1.014935621318521,
+   "source": "C6-deep24 case 1 step s23"
+  },
+  {
+   "args": [
+    -27.52019998122918,
+    0.0,
+    0.25
+   ],
+   "expect": -27.27019998122918,
+   "source": "C6-deep24 case 2 step s2"
+  },
+  {
+   "args": [
+    1.4954429299827505,
+    1.0,
+    0.05
+   ],
+   "expect": 1.4454429299827505,
+   "source": "C6-deep24 case 2 step s23"
+  },
+  {
+   "args": [
+    3.7153665031441125,
+    0.0,
+    0.25
+   ],
+   "expect": 3.4653665031441125,
+   "source": "C6-deep24 case 3 step s2"
+  },
+  {
+   "args": [
+    1.3306206734619792,
+    1.0,
+    0.05
+   ],
+   "expect": 1.2806206734619792,
+   "source": "C6-deep24 case 3 step s23"
+  }
+ ],
+ "wrap_value": [
+  {
+   "args": [
+    1.3049250070390581,
+    -5.0,
+    5.0
+   ],
+   "expect": 1.3049250070390581,
+   "source": "C6-deep24 case 0 step s5"
+  },
+  {
+   "args": [
+    18.892518748240235,
+    -5.0,
+    5.0
+   ],
+   "expect": -1.107481251759765,
+   "source": "C6-deep24 case 1 step s5"
+  },
+  {
+   "args": [
+    -40.15529997184377,
+    -5.0,
+    5.0
+   ],
+   "expect": -0.15529997184376754,
+   "source": "C6-deep24 case 2 step s5"
+  },
+  {
+   "args": [
+    5.948049754716169,
+    -5.0,
+    5.0
+   ],
+   "expect": -4.05195024528383,
+   "source": "C6-deep24 case 3 step s5"
+  }
+ ]
+}
