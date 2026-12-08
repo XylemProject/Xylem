@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "89de4e7f99d1cfa281b5cdaf55ac80b6215678f0b4d93846537ce766d5e80eb5",
+  "short_id": "xylem-v1:89de4e7f99d1cfa2",
+  "hierarchical_name": "xylem:physics.circle_circle",
+  "job": "xylem:physics.circle_circle",
+  "language": "python",
+  "timing_us": 0.114,
+  "function_name": "circle_circle",
+  "category": "physics",
+  "intent": "Return True if two circles overlap or touch",
+  "depends_on": [],
+  "source_file": "examples/circle_circle.py",
+  "normalized_length": 205,
+  "tests_passed": 14,
+  "tests_total": 14,
+  "created_at": "2026-12-07T20:32:27.718110+00:00",
+  "updated_at": "2026-12-07T20:32:27.718118+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/circle_circle.py"
+  ]
+}

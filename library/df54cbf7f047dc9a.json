@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "df54cbf7f047dc9ae4380abb8df3a453127f275977206be3289ffb12d2acf660",
+  "short_id": "xylem-v1:df54cbf7f047dc9a",
+  "hierarchical_name": "xylem:math.dot_2d",
+  "job": "xylem:math.dot_2d",
+  "language": "python",
+  "timing_us": 0.091,
+  "function_name": "dot_2d",
+  "category": "math",
+  "intent": "Dot product of 2D vectors (x1, y1) and (x2, y2)",
+  "depends_on": [],
+  "source_file": "examples/dot_2d.py",
+  "normalized_length": 115,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:25.884619+00:00",
+  "updated_at": "2026-12-07T20:32:25.884628+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/dot_2d.py"
+  ]
+}

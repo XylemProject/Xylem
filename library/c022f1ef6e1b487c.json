@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "c022f1ef6e1b487c742ca8a0b22717f592dbc5f1fb8935624d20f5fbbca8e17f",
+  "short_id": "xylem-v1:c022f1ef6e1b487c",
+  "hierarchical_name": "xylem:math.normalize_3d",
+  "job": "xylem:math.normalize_3d",
+  "language": "python",
+  "timing_us": 0.133,
+  "function_name": "normalize_3d",
+  "category": "math",
+  "intent": "Unit vector in the direction of (x, y, z), as a tuple",
+  "depends_on": [],
+  "source_file": "examples/normalize_3d.py",
+  "normalized_length": 290,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:27.235667+00:00",
+  "updated_at": "2026-12-07T20:32:27.235676+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/normalize_3d.py"
+  ]
+}

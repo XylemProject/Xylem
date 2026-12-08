@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "0a0b18a7b7c8624fa3c2a8588863ae59a1bdd207db06fd5986e4fdbe47740a8b",
+  "short_id": "xylem-v1:0a0b18a7b7c8624f",
+  "hierarchical_name": "xylem:math.reflect_3d",
+  "job": "xylem:math.reflect_3d",
+  "language": "python",
+  "timing_us": 0.139,
+  "function_name": "reflect_3d",
+  "category": "math",
+  "intent": "Reflect vector (vx, vy, vz) off a surface with unit normal (nx, ny, nz): v - 2 * dot(v, n) * n",
+  "depends_on": [],
+  "source_file": "examples/reflect_3d.py",
+  "normalized_length": 261,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:27.351770+00:00",
+  "updated_at": "2026-12-07T20:32:27.351779+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/reflect_3d.py"
+  ]
+}

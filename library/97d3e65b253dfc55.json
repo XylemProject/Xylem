@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "97d3e65b253dfc55d0821103b330d4d166e8d0e9a0193f276dc79f5406395e93",
+  "short_id": "xylem-v1:97d3e65b253dfc55",
+  "hierarchical_name": "xylem:physics.circle_aabb",
+  "job": "xylem:physics.circle_aabb",
+  "language": "python",
+  "timing_us": 0.187,
+  "function_name": "circle_aabb",
+  "category": "physics",
+  "intent": "Return True if a circle overlaps or touches an axis-aligned box with corner (ax, ay), width aw, height ah",
+  "depends_on": [],
+  "source_file": "examples/circle_aabb.py",
+  "normalized_length": 333,
+  "tests_passed": 14,
+  "tests_total": 14,
+  "created_at": "2026-12-07T20:32:27.835856+00:00",
+  "updated_at": "2026-12-07T20:32:27.835864+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/circle_aabb.py"
+  ]
+}

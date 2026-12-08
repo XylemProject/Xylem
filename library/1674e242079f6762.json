@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "1674e242079f67621a1449d85ec74778f2f5566e9d131e258f3acddc9ca7ef5b",
+  "short_id": "xylem-v1:1674e242079f6762",
+  "hierarchical_name": "xylem:math.rotate_vector_2d",
+  "job": "xylem:math.rotate_vector_2d",
+  "language": "python",
+  "timing_us": 0.138,
+  "function_name": "rotate_vector_2d",
+  "category": "math",
+  "intent": "Rotate the 2D vector (vx, vy) counter-clockwise by angle_radians",
+  "depends_on": [],
+  "source_file": "examples/rotate_vector_2d.py",
+  "normalized_length": 260,
+  "tests_passed": 15,
+  "tests_total": 15,
+  "created_at": "2026-12-07T20:32:28.429535+00:00",
+  "updated_at": "2026-12-07T20:32:28.429544+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/rotate_vector_2d.py"
+  ]
+}

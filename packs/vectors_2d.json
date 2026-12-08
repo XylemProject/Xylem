@@ -1,0 +1,15 @@
+{
+  "pack": "xylem:pack.vectors_2d",
+  "description": "2D vector basics: dot, cross, length, normalize, reflect, project, angle",
+  "order": [
+    "xylem:math.dot_2d",
+    "xylem:math.cross_2d",
+    "xylem:math.length_2d",
+    "xylem:math.length_squared_2d",
+    "xylem:math.normalize_2d",
+    "xylem:math.reflect_2d",
+    "xylem:math.project_2d",
+    "xylem:math.angle_between_2d"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

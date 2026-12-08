@@ -1,0 +1,9 @@
+{
+  "pack": "xylem:pack.integer_helpers",
+  "description": "Power-of-two helpers",
+  "order": [
+    "xylem:math.next_power_of_two",
+    "xylem:math.is_power_of_two"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

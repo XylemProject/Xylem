@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "2fbcf940bede3ce65db30e0833832664ce3eb59a43ab152da86ccb4f607d7e1d",
+  "short_id": "xylem-v1:2fbcf940bede3ce6",
+  "hierarchical_name": "xylem:physics.ray_circle",
+  "job": "xylem:physics.ray_circle",
+  "language": "python",
+  "timing_us": 0.165,
+  "function_name": "ray_circle",
+  "category": "physics",
+  "intent": "Ray from (rx, ry) along (rdx, rdy) against the circle at (cx, cy) with radius cr",
+  "depends_on": [],
+  "source_file": "examples/ray_circle.py",
+  "normalized_length": 638,
+  "tests_passed": 14,
+  "tests_total": 14,
+  "created_at": "2026-12-07T20:32:28.309847+00:00",
+  "updated_at": "2026-12-07T20:32:28.309856+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/ray_circle.py"
+  ]
+}

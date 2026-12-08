@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "06b1b8e1c72361e733fc989cb4d53375197ad9500d78d2243b3564737c8510f8",
+  "short_id": "xylem-v1:06b1b8e1c72361e7",
+  "hierarchical_name": "xylem:math.look_direction_2d",
+  "job": "xylem:math.look_direction_2d",
+  "language": "python",
+  "timing_us": 0.092,
+  "function_name": "look_direction_2d",
+  "category": "math",
+  "intent": "Angle in radians, in (-pi, pi], of the direction from (from_x, from_y) to (to_x, to_y)",
+  "depends_on": [],
+  "source_file": "examples/look_direction_2d.py",
+  "normalized_length": 235,
+  "tests_passed": 13,
+  "tests_total": 13,
+  "created_at": "2026-12-07T20:32:28.556989+00:00",
+  "updated_at": "2026-12-07T20:32:28.556998+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/look_direction_2d.py"
+  ]
+}

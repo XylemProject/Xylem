@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "09076716885ac7b7384974f4ff81b4b5896235efd9ded5956cadb4bc4e002cfe",
+  "short_id": "xylem-v1:09076716885ac7b7",
+  "hierarchical_name": "xylem:render.rgb_to_hsv",
+  "job": "xylem:render.rgb_to_hsv",
+  "language": "python",
+  "timing_us": 0.168,
+  "function_name": "rgb_to_hsv",
+  "category": "render",
+  "intent": "Convert RGB to HSV",
+  "depends_on": [],
+  "source_file": "examples/rgb_to_hsv.py",
+  "normalized_length": 428,
+  "tests_passed": 16,
+  "tests_total": 16,
+  "created_at": "2026-12-07T20:32:28.898774+00:00",
+  "updated_at": "2026-12-07T20:32:28.898783+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/rgb_to_hsv.py"
+  ]
+}

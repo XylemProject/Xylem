@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "bb591afaca8cadfd69a1c294b185dae2bcae794ccdc8191b24b2012b1b4f36df",
+  "short_id": "xylem-v1:bb591afaca8cadfd",
+  "hierarchical_name": "xylem:math.project_2d",
+  "job": "xylem:math.project_2d",
+  "language": "python",
+  "timing_us": 0.093,
+  "function_name": "project_2d",
+  "category": "math",
+  "intent": "Project vector (vx, vy) onto vector (ox, oy)",
+  "depends_on": [],
+  "source_file": "examples/project_2d.py",
+  "normalized_length": 307,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:26.569017+00:00",
+  "updated_at": "2026-12-07T20:32:26.569026+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/project_2d.py"
+  ]
+}

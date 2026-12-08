@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "c4f868235d1b768a10a97fc12cc256464f90c0d2cab70b06ac5ed7961582b9d1",
+  "short_id": "xylem-v1:c4f868235d1b768a",
+  "hierarchical_name": "xylem:physics.spring_damp",
+  "job": "xylem:physics.spring_damp",
+  "language": "python",
+  "timing_us": 0.26,
+  "function_name": "spring_damp",
+  "category": "physics",
+  "intent": "Critically damped spring step toward target (Game Programming Gems 4 SmoothCD form)",
+  "depends_on": [],
+  "source_file": "examples/spring_damp.py",
+  "normalized_length": 516,
+  "tests_passed": 13,
+  "tests_total": 13,
+  "created_at": "2026-12-07T20:32:29.008354+00:00",
+  "updated_at": "2026-12-07T20:32:29.008362+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/spring_damp.py"
+  ]
+}

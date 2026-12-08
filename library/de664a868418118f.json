@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "de664a868418118f1548e162c2e1ee349ca8cebd9e825e94711687a55a03e299",
+  "short_id": "xylem-v1:de664a868418118f",
+  "hierarchical_name": "xylem:math.length_squared_2d",
+  "job": "xylem:math.length_squared_2d",
+  "language": "python",
+  "timing_us": 0.066,
+  "function_name": "length_squared_2d",
+  "category": "math",
+  "intent": "Squared length of the 2D vector (x, y)",
+  "depends_on": [],
+  "source_file": "examples/length_squared_2d.py",
+  "normalized_length": 143,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:26.232892+00:00",
+  "updated_at": "2026-12-07T20:32:26.232901+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/length_squared_2d.py"
+  ]
+}

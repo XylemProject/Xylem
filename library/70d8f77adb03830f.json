@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "70d8f77adb03830f754f79badc92121d6de1d947dcd9e75e7dcdebbe950e281b",
+  "short_id": "xylem-v1:70d8f77adb03830f",
+  "hierarchical_name": "xylem:render.lerp_color_rgb",
+  "job": "xylem:render.lerp_color_rgb",
+  "language": "python",
+  "timing_us": 0.174,
+  "function_name": "lerp_color_rgb",
+  "category": "render",
+  "intent": "Linear blend from color (r1, g1, b1) to (r2, g2, b2) by t",
+  "depends_on": [],
+  "source_file": "examples/lerp_color_rgb.py",
+  "normalized_length": 251,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:28.676810+00:00",
+  "updated_at": "2026-12-07T20:32:28.676819+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/lerp_color_rgb.py"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "83961f75376f08463fe8ae588c7f98450a0e227d093a33c6157c2e9dd38be398",
+  "short_id": "xylem-v1:83961f75376f0846",
+  "hierarchical_name": "xylem:math.project_3d",
+  "job": "xylem:math.project_3d",
+  "language": "python",
+  "timing_us": 0.12,
+  "function_name": "project_3d",
+  "category": "math",
+  "intent": "Project vector (vx, vy, vz) onto vector (ox, oy, oz)",
+  "depends_on": [],
+  "source_file": "examples/project_3d.py",
+  "normalized_length": 365,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:27.467768+00:00",
+  "updated_at": "2026-12-07T20:32:27.467777+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/project_3d.py"
+  ]
+}

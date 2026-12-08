@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "2f3de8acafc5f2a64917837642655cc4932ce0894e3d94cf002889f7868cc915",
+  "short_id": "xylem-v1:2f3de8acafc5f2a6",
+  "hierarchical_name": "xylem:physics.point_in_circle",
+  "job": "xylem:physics.point_in_circle",
+  "language": "python",
+  "timing_us": 0.114,
+  "function_name": "point_in_circle",
+  "category": "physics",
+  "intent": "Return True if point (px, py) is inside or on the circle at (cx, cy) with radius cr",
+  "depends_on": [],
+  "source_file": "examples/point_in_circle.py",
+  "normalized_length": 209,
+  "tests_passed": 13,
+  "tests_total": 13,
+  "created_at": "2026-12-07T20:32:27.949995+00:00",
+  "updated_at": "2026-12-07T20:32:27.950003+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/point_in_circle.py"
+  ]
+}

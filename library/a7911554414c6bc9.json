@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "a7911554414c6bc92046b7ed61d1c08d2125399f5208c2e362a42826eef4a627",
+  "short_id": "xylem-v1:a7911554414c6bc9",
+  "hierarchical_name": "xylem:math.angle_between_3d",
+  "job": "xylem:math.angle_between_3d",
+  "language": "python",
+  "timing_us": 0.212,
+  "function_name": "angle_between_3d",
+  "category": "math",
+  "intent": "Unsigned angle in radians, in [0, pi], between 3D vectors",
+  "depends_on": [],
+  "source_file": "examples/angle_between_3d.py",
+  "normalized_length": 322,
+  "tests_passed": 14,
+  "tests_total": 14,
+  "created_at": "2026-12-07T20:32:27.594620+00:00",
+  "updated_at": "2026-12-07T20:32:27.594629+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/angle_between_3d.py"
+  ]
+}

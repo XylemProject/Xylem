@@ -1,0 +1,10 @@
+{
+  "pack": "xylem:pack.color",
+  "description": "Color blend and HSV/RGB conversion (float channels 0..1)",
+  "order": [
+    "xylem:render.lerp_color_rgb",
+    "xylem:render.hsv_to_rgb",
+    "xylem:render.rgb_to_hsv"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

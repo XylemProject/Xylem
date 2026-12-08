@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "0d20755ddb24e374b3da14581adda1cd71b37eb249e7775f4dd201307949cb9f",
+  "short_id": "xylem-v1:0d20755ddb24e374",
+  "hierarchical_name": "xylem:physics.point_in_aabb",
+  "job": "xylem:physics.point_in_aabb",
+  "language": "python",
+  "timing_us": 0.134,
+  "function_name": "point_in_aabb",
+  "category": "physics",
+  "intent": "Return True if point (px, py) is inside or on the edge of the box with corner (ax, ay), width aw, height ah",
+  "depends_on": [],
+  "source_file": "examples/point_in_aabb.py",
+  "normalized_length": 216,
+  "tests_passed": 14,
+  "tests_total": 14,
+  "created_at": "2026-12-07T20:32:28.067634+00:00",
+  "updated_at": "2026-12-07T20:32:28.067644+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/point_in_aabb.py"
+  ]
+}

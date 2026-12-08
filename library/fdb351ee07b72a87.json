@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "fdb351ee07b72a878e87748f94358d8355013bfd7dacddf4194a7422b0a1e1d0",
+  "short_id": "xylem-v1:fdb351ee07b72a87",
+  "hierarchical_name": "xylem:math.normalize_2d",
+  "job": "xylem:math.normalize_2d",
+  "language": "python",
+  "timing_us": 0.118,
+  "function_name": "normalize_2d",
+  "category": "math",
+  "intent": "Unit vector in the direction of (x, y), as a tuple",
+  "depends_on": [],
+  "source_file": "examples/normalize_2d.py",
+  "normalized_length": 254,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:26.340195+00:00",
+  "updated_at": "2026-12-07T20:32:26.340203+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/normalize_2d.py"
+  ]
+}

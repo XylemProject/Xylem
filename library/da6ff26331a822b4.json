@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "da6ff26331a822b4b07e7ddf8a7fa08b264c2c53d5076dc8a2096bc6c9df604d",
+  "short_id": "xylem-v1:da6ff26331a822b4",
+  "hierarchical_name": "xylem:math.angle_between_2d",
+  "job": "xylem:math.angle_between_2d",
+  "language": "python",
+  "timing_us": 0.107,
+  "function_name": "angle_between_2d",
+  "category": "math",
+  "intent": "Unsigned angle in radians, in [0, pi], between 2D vectors (x1, y1) and (x2, y2)",
+  "depends_on": [],
+  "source_file": "examples/angle_between_2d.py",
+  "normalized_length": 229,
+  "tests_passed": 15,
+  "tests_total": 15,
+  "created_at": "2026-12-07T20:32:26.678254+00:00",
+  "updated_at": "2026-12-07T20:32:26.678262+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/angle_between_2d.py"
+  ]
+}

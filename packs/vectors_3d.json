@@ -1,0 +1,15 @@
+{
+  "pack": "xylem:pack.vectors_3d",
+  "description": "3D vector basics: dot, cross, length, normalize, reflect, project, angle",
+  "order": [
+    "xylem:math.dot_3d",
+    "xylem:math.cross_3d",
+    "xylem:math.length_3d",
+    "xylem:math.length_squared_3d",
+    "xylem:math.normalize_3d",
+    "xylem:math.reflect_3d",
+    "xylem:math.project_3d",
+    "xylem:math.angle_between_3d"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

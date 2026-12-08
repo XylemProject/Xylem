@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "bf82a26c3b8726ae18bc5fc41454c8effcdac46924d442bb033a0b2d2093b147",
+  "short_id": "xylem-v1:bf82a26c3b8726ae",
+  "hierarchical_name": "xylem:math.cross_2d",
+  "job": "xylem:math.cross_2d",
+  "language": "python",
+  "timing_us": 0.229,
+  "function_name": "cross_2d",
+  "category": "math",
+  "intent": "2D cross product (z component of the 3D cross): x1 * y2 - y1 * x2",
+  "depends_on": [],
+  "source_file": "examples/cross_2d.py",
+  "normalized_length": 204,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:26.006391+00:00",
+  "updated_at": "2026-12-07T20:32:26.006400+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/cross_2d.py"
+  ]
+}

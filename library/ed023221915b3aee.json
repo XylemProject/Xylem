@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "ed023221915b3aeeb2e577359a5beff3fe07f2942656ce1681123efbe9dd8068",
+  "short_id": "xylem-v1:ed023221915b3aee",
+  "hierarchical_name": "xylem:math.cross_3d",
+  "job": "xylem:math.cross_3d",
+  "language": "python",
+  "timing_us": 0.089,
+  "function_name": "cross_3d",
+  "category": "math",
+  "intent": "Cross product of 3D vectors (x1, y1, z1) x (x2, y2, z2), right-handed",
+  "depends_on": [],
+  "source_file": "examples/cross_3d.py",
+  "normalized_length": 204,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:26.891842+00:00",
+  "updated_at": "2026-12-07T20:32:26.891852+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/cross_3d.py"
+  ]
+}

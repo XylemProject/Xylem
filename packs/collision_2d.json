@@ -1,0 +1,13 @@
+{
+  "pack": "xylem:pack.collision_2d",
+  "description": "2D collision tests: circles, boxes, points, rays",
+  "order": [
+    "xylem:physics.circle_circle",
+    "xylem:physics.circle_aabb",
+    "xylem:physics.point_in_circle",
+    "xylem:physics.point_in_aabb",
+    "xylem:physics.ray_aabb",
+    "xylem:physics.ray_circle"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

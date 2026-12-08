@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "f37a04940dcc629b511e04865a3eb2bd2fed0515d9df5f8c83f7405cdf5ece00",
+  "short_id": "xylem-v1:f37a04940dcc629b",
+  "hierarchical_name": "xylem:math.length_3d",
+  "job": "xylem:math.length_3d",
+  "language": "python",
+  "timing_us": 0.082,
+  "function_name": "length_3d",
+  "category": "math",
+  "intent": "Length (magnitude) of the 3D vector (x, y, z)",
+  "depends_on": [],
+  "source_file": "examples/length_3d.py",
+  "normalized_length": 137,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:27.003390+00:00",
+  "updated_at": "2026-12-07T20:32:27.003398+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/length_3d.py"
+  ]
+}

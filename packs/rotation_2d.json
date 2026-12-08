@@ -1,0 +1,9 @@
+{
+  "pack": "xylem:pack.rotation_2d",
+  "description": "2D rotation helpers",
+  "order": [
+    "xylem:math.rotate_vector_2d",
+    "xylem:math.look_direction_2d"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

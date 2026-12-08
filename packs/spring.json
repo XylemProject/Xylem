@@ -1,0 +1,9 @@
+{
+  "pack": "xylem:pack.spring",
+  "description": "Spring steps toward a target",
+  "order": [
+    "xylem:physics.spring_damp",
+    "xylem:physics.spring_damper"
+  ],
+  "notes": "Atoms stay separate. This file only lists group order."
+}

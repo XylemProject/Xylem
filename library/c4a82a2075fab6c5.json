@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "c4a82a2075fab6c5b109b6905b330f7b6a21cc5c585448186c7285282ce0f3d5",
+  "short_id": "xylem-v1:c4a82a2075fab6c5",
+  "hierarchical_name": "xylem:math.length_squared_3d",
+  "job": "xylem:math.length_squared_3d",
+  "language": "python",
+  "timing_us": 0.065,
+  "function_name": "length_squared_3d",
+  "category": "math",
+  "intent": "Squared length of the 3D vector (x, y, z)",
+  "depends_on": [],
+  "source_file": "examples/length_squared_3d.py",
+  "normalized_length": 157,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:27.118952+00:00",
+  "updated_at": "2026-12-07T20:32:27.118961+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/length_squared_3d.py"
+  ]
+}

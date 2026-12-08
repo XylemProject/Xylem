@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "fee1c3e684afd3f11231920aa8ce8c6f1839eb0339b3a8bcd5c44fd2b5787d98",
+  "short_id": "xylem-v1:fee1c3e684afd3f1",
+  "hierarchical_name": "xylem:physics.spring_damper",
+  "job": "xylem:physics.spring_damper",
+  "language": "python",
+  "timing_us": 0.125,
+  "function_name": "spring_damper",
+  "category": "physics",
+  "intent": "One semi-implicit Euler step of a unit-mass spring with stiffness k and damping toward target",
+  "depends_on": [],
+  "source_file": "examples/spring_damper.py",
+  "normalized_length": 385,
+  "tests_passed": 12,
+  "tests_total": 12,
+  "created_at": "2026-12-07T20:32:29.136862+00:00",
+  "updated_at": "2026-12-07T20:32:29.136870+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/spring_damper.py"
+  ]
+}
