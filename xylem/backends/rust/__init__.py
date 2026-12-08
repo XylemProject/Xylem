@@ -11,7 +11,7 @@ The caller module stays the source of truth; every method delegates.
 import math
 
 from ..base import CallerBackend
-from ...hasher import rust_caller
+from ...hasher import multivalue, rust_caller
 
 
 class RustBackend(CallerBackend):
@@ -39,13 +39,19 @@ class RustBackend(CallerBackend):
         return rust_caller.time_rust(loaded.source_file, loaded.function_name, cases)
 
     def values_equal(self, a, b) -> bool:
-        # Verbatim body of cli.rust_values_equal (no separate None check).
-        if a == b:
-            return True
-        try:
-            return math.isclose(float(a), float(b), rel_tol=0.0, abs_tol=1e-12)
-        except (TypeError, ValueError):
-            return False
+        # Same as cli.rust_values_equal: a struct result (a list) is compared
+        # item by item with the scalar rule below.
+        return multivalue.compare(a, b, _scalar_equal)
+
+
+def _scalar_equal(a, b) -> bool:
+    # Verbatim body of cli._rust_scalar_equal (no separate None check).
+    if a == b:
+        return True
+    try:
+        return math.isclose(float(a), float(b), rel_tol=0.0, abs_tol=1e-12)
+    except (TypeError, ValueError):
+        return False
 
 
 BACKEND = RustBackend()

@@ -21,6 +21,7 @@ from .hasher.library import save_hash, save_external, list_hashes, get_by_short_
 from .hasher.categorize import guess_category
 from .hasher.c_caller import call_c, time_c, find_gcc, load_c, c_values_equal
 from .hasher.rust_caller import call_rust, time_rust, find_rustc, load_rust
+from .hasher import multivalue
 from .hasher.languages import describe_languages, admit_source
 from .backends.registry import hash_dir_backend
 
@@ -268,7 +269,11 @@ def expected_for_c(source, args):
 
 
 def rust_values_equal(result, expected):
-    """Exact match for ints; allow tiny float noise between Python cases and libm."""
+    """Exact match for ints; allow tiny float noise between Python cases and libm.
+    A struct result (a list) is compared item by item."""
+    return multivalue.compare(result, expected, _rust_scalar_equal)
+
+def _rust_scalar_equal(result, expected):
     if result == expected:
         return True
     try:

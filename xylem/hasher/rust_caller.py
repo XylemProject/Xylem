@@ -128,6 +128,43 @@ def _abi_kind_from_text(text: str, function_name: str = "") -> str:
     return "int"
 
 
+def _struct_return(text: str, function_name: str = ""):
+    """(struct name, field names) when the declared return type is a struct
+    defined in the same file as `#[repr(C)] pub struct Name { pub x: f64, ... }`.
+
+    Multi-value results, the same convention C++ uses: return a plain struct
+    of f64 fields by value. Its fields, in declaration order, come back as a
+    Python list, compared item by item. Any other return type gives None and
+    keeps the scalar ABI exactly as before.
+    """
+    signature = _declared_signature(text, function_name)
+    if signature is None:
+        return None
+    returns = signature[1]
+    if returns in _FLOAT_TYPES or returns in ("bool", "()") or returns in _RS_INT_TYPES:
+        return None
+    match = re.search(r"#\[repr\(C\)\]\s*(?:pub\s+)?struct\s+" + re.escape(returns) + r"\s*\{([^{}]*)\}", text)
+    if match is None:
+        return None
+    fields = []
+    for part in match.group(1).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        name, _, rust_type = part.partition(":")
+        name = name.strip()
+        if name.startswith("pub "):
+            name = name[len("pub "):].strip()
+        if rust_type.strip() != "f64" or not re.fullmatch(r"[A-Za-z_]\w*", name):
+            raise RuntimeError(f"Rust struct {returns}: only f64 fields are supported, got {part!r}")
+        fields.append(name)
+    if not fields:
+        raise RuntimeError(f"Rust struct {returns} has no fields")
+    if any(param != "f64" for param in signature[0]):
+        raise RuntimeError(f"Rust struct return {returns}: only f64 parameters are supported, got {signature[0]}")
+    return returns, fields
+
+
 def _abi_kind(source_file: str, function_name: str = "") -> str:
     """Detect ABI from the Rust function's declared return type.
 
@@ -192,6 +229,9 @@ def load_rust(source_file: str, function_name: str, arg_count: int):
         return entry["fn"], entry["kind"]
     text, digest = _cached_source(resolved, ident)
     kind = _abi_kind_from_text(text, function_name)
+    struct_ret = _struct_return(text, function_name)
+    if struct_ret is not None:
+        kind = "struct"
     uses_float = _uses_float_in_text(text, function_name)
     if entry is not None and entry.get("digest") == digest:
         entry["ident"] = ident
@@ -216,7 +256,11 @@ def load_rust(source_file: str, function_name: str, arg_count: int):
     import ctypes
     lib = ctypes.CDLL(dll_path)
     fn = getattr(lib, function_name)
-    if kind == "optional_bool":
+    if kind == "struct":
+        fn.restype = type("XylemRustResult", (ctypes.Structure,),
+                          {"_fields_": [(field, ctypes.c_double) for field in struct_ret[1]]})
+        fn.argtypes = [ctypes.c_double] * arg_count
+    elif kind == "optional_bool":
         fn.restype = ctypes.c_int
         if uses_float:
             fn.argtypes = [ctypes.c_double] * arg_count
@@ -237,7 +281,11 @@ def load_rust(source_file: str, function_name: str, arg_count: int):
         fn.argtypes = [ctypes.c_int] * arg_count
     int_bool_args = kind in ("bool", "optional_bool") and not uses_float
 
-    if int_bool_args:
+    if kind == "struct":
+        def wrapper(*args, _fn=fn, _fields=tuple(struct_ret[1])):
+            raw = _fn(*[_encode_arg(item, "float") for item in args])
+            return [_decode_result(getattr(raw, field), "float") for field in _fields]
+    elif int_bool_args:
         if kind == "bool":
             def wrapper(*args, _fn=fn):
                 encoded = [int(item) for item in args]
