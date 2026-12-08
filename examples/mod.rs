@@ -1,7 +1,18 @@
 // xylem:job xylem:math.mod
 // xylem:function mod_rs
 
+// f64 so float inputs match the Python reference (task 2026-12-08-1240). Python's float `%` (CPython
+// float_rem): fmod, then shift into the divisor's sign; a zero result takes the divisor's sign. Python raises
+// ZeroDivisionError for y == 0; fmod gives NaN there (None at the Rust adapter).
 #[no_mangle]
-pub extern "C" fn mod_rs(x: i32, y: i32) -> i32 {
-    x.rem_euclid(y)
+pub extern "C" fn mod_rs(x: f64, y: f64) -> f64 {
+    let mut r = x % y;
+    if r != 0.0 {
+        if (y < 0.0) != (r < 0.0) {
+            r += y;
+        }
+    } else {
+        r = 0.0_f64.copysign(y);
+    }
+    r
 }

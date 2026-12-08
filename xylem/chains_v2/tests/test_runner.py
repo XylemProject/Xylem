@@ -56,9 +56,11 @@ class Rules(unittest.TestCase):
 
     def test_integer_typed_port_is_not_usable(self):
         P = G.ports()
-        self.assertIn("i32", P.signature_problem("rust", "xylem:math.ceil_to"))
-        self.assertFalse(P.usable("rust", "xylem:math.ceil_to"))
-        self.assertEqual(R.native_for("xylem:math.ceil_to"), "cpp")  # fallback order Rust > C++ > C
+        # approx_equal: the last Rust port with an integer-typed signature and a C++ port (task 2026-12-08-1240 made
+        # the other 13 f64). Its i32 is the optional-bool return code, but the signature rule excludes it all the same.
+        self.assertIn("i32", P.signature_problem("rust", "xylem:math.approx_equal"))
+        self.assertFalse(P.usable("rust", "xylem:math.approx_equal"))
+        self.assertEqual(R.native_for("xylem:math.approx_equal"), "cpp")  # fallback order Rust > C++ > C
         self.assertEqual(R.native_for("xylem:math.normalize_2d"), "rust")
         self.assertIsNone(P.signature_problem("rust", "xylem:math.normalize_2d"))
 
