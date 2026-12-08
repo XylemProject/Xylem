@@ -1,0 +1,38 @@
+{
+  "broken_struct": {
+    "description": "C4-color P2 (Python host, ctypes). Segment 1 = s1 rgb_to_hsv in Rust, returning a 3-double struct {h, s, v}. The host-side ctypes Structure declares its fields in the wrong order (f1, f0, f2), so the host reads s as h and h as s. The native code is correct; only the host's view of the layout is broken.",
+    "chain": "C4-color",
+    "pattern": "P2",
+    "segment": 1,
+    "field_order": [1, 0, 2],
+    "expect": {
+      "integrity_ok": false,
+      "first_divergence": "s1",
+      "driver_result": "fail",
+      "ranked": false
+    }
+  },
+  "dropped_escape": {
+    "description": "C7-cheap16 P1-c timed with an alternate C harness (dropped_escape/bench2_harness_no_escape.c) in which nothing makes the results observable: no opaque-args barrier, no per-result escape, and the checksum fold drops the result. The compiler deletes the chain calls from the timing loop. The probe path is untouched, so the correctness gate passes; the checksum gate catches it.",
+    "chain": "C7-cheap16",
+    "pattern": "P1",
+    "backend": "c",
+    "harness": "dropped_escape/bench2_harness_no_escape.c",
+    "control": "the same setup with the real harness is timed, linear and ranked",
+    "expect": {
+      "driver_result": "dce_suspect",
+      "checksum_ok": false,
+      "ranked": false,
+      "control_result": "timed"
+    }
+  },
+  "forward_ref": {
+    "description": "A C2-like chain whose s2 reads $s3 (declared later). Rejected by the spec layer before any generation or build.",
+    "spec": "forward_ref.chain.json",
+    "expect": {
+      "rejected": true,
+      "codes": ["forward_ref"],
+      "built": false
+    }
+  }
+}

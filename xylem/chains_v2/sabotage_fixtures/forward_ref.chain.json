@@ -1,0 +1,14 @@
+{
+  "id": "SAB-forward-ref",
+  "comment": "Sabotage fixture (task 1032, design §B6): C2-scalar-short with s2 reading $s3, a step declared after it. The spec layer must reject it before anything is generated or built. Expected signature: SpecError with code forward_ref.",
+  "inputs": ["x", "target"],
+  "cases": [{"x": 0.0, "target": 8.0}, {"x": -9.5, "target": 3.25}],
+  "steps": [
+    {"id": "s1", "job": "xylem:math.damp", "args": ["$in.x", "$in.target", 6.0, 0.016]},
+    {"id": "s2", "job": "xylem:math.approach", "args": ["$s3", "$in.target", 0.1]},
+    {"id": "s3", "job": "xylem:math.inverse_lerp", "args": [-10.0, 10.0, "$s1"]},
+    {"id": "s4", "job": "xylem:math.smoothstep01", "args": ["$s2"]},
+    {"id": "s5", "job": "xylem:math.lerp", "args": [0.0, 255.0, "$s4"]}
+  ],
+  "output": ["$s5"]
+}
