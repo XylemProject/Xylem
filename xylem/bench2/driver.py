@@ -688,6 +688,17 @@ def run_backend(backend: str, port: str | None, fn: str | None, cases: list, cfg
     policy = POLICY[backend]
     rows = []
     fixture_rows = {}
+    gone = langs.missing_runtime(backend)
+    if gone:  # optional runtime not installed: list the backend as skipped, never crash the sweep
+        why = f"skipped: {gone} not on PATH"
+        log(f"{backend:10s} {why}")
+        skipped = [Row(function=f"xylem_bench_{fx}", backend=backend, result="error", detail=why, sweep_id=sweep_id)
+                   for fx in FIXTURES]
+        if port:
+            skipped.append(Row(function=fn or "?", backend=backend, result="error", detail=why, sweep_id=sweep_id,
+                               file=os.path.relpath(port, langs.REPO_ROOT).replace("\\", "/")))
+        base = BackendBaseline(backend, None, None, None, None, False if policy.tier == "N" else None, skipped[:3])
+        return base, skipped[3:]
     for fx in FIXTURES:
         try:
             with langs.target(backend, fixture=fx, arity=1, build_dir=build_dir) as t:

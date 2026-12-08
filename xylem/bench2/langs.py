@@ -61,6 +61,35 @@ def tool(name: str) -> str:
     return p
 
 
+# Runtime each load-at-start backend needs (python runs on sys.executable). Looked up only for the backend being
+# started, so a run that never uses Julia (or Lua, Ruby, ...) doesn't need it installed.
+LOADER_TOOL = {"lua": "lua", "ruby": "ruby", "perl": "perl", "php": "php", "javascript": "node",
+               "typescript": "deno", "julia": "julia"}
+LOADER_FLAGS = {"typescript": DENO_FLAGS, "julia": JULIA_FLAGS}
+
+
+def launcher(backend: str) -> list:
+    """Command prefix that starts a load-at-start harness. Raises RuntimeError if that backend's runtime is missing."""
+    if backend == "python":
+        return [sys.executable, "-I"]
+    return [tool(LOADER_TOOL[backend])] + list(LOADER_FLAGS.get(backend, []))
+
+
+# Toolchain each compiled backend needs to build its harness (first missing one is reported).
+BUILD_TOOLS = {"c": ("gcc",), "cpp": ("g++",), "rust": ("rustc",), "zig": ("zig",), "nim": ("nim",), "go": ("go",),
+               "java": ("javac", "java"), "kotlin": ("kotlinc", "java"), "dart": ("dart",)}
+
+
+def missing_runtime(backend: str) -> str | None:
+    """None if this machine can run `backend`, else the name of the missing tool (no build, no launch)."""
+    if backend == "python":
+        return None
+    for name in (LOADER_TOOL[backend],) if backend in LOADER_TOOL else BUILD_TOOLS.get(backend, ()):
+        if not shutil.which(name):
+            return name
+    return None
+
+
 # --------------------------------------------------------------------------------------------------------------
 # ports
 
@@ -300,10 +329,7 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
             port = str(mod_dir / next(iter(sources)))
         sel = f"@{fixture}" if fixture else str(Path(port).resolve())
         fname = FIXTURE_FN[fixture] if fixture else fn
-        base = {"python": [sys.executable, "-I"], "lua": [tool("lua")], "ruby": [tool("ruby")],
-                "perl": [tool("perl")], "php": [tool("php")],
-                "javascript": [tool("node")], "typescript": [tool("deno")] + DENO_FLAGS,
-                "julia": [tool("julia")] + JULIA_FLAGS}[backend]
+        base = launcher(backend)
         logs = build_dir / backend
         logs.mkdir(parents=True, exist_ok=True)
         return PipeTarget(backend, base + [str(harness), sel, fname, str(arity)], label=label,
