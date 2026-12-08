@@ -1,0 +1,243 @@
+{
+ "id": "C3-collision",
+ "kind": "collision pipeline (detect -> resolve -> apply)",
+ "description": "Swept circle test of a moving point, contact point and normal, reflect, restitution, gravity.",
+ "inputs": [
+  "px",
+  "py",
+  "vx",
+  "vy",
+  "cx",
+  "cy",
+  "r",
+  "dt",
+  "e",
+  "g"
+ ],
+ "cases": [
+  {
+   "px": 0.0,
+   "py": 0.0,
+   "vx": 50.0,
+   "vy": 5.0,
+   "cx": 1.0,
+   "cy": 0.2,
+   "r": 0.5,
+   "dt": 0.016,
+   "e": 0.8,
+   "g": -9.81
+  },
+  {
+   "px": -2.0,
+   "py": 1.0,
+   "vx": 120.0,
+   "vy": -30.0,
+   "cx": -0.5,
+   "cy": 0.5,
+   "r": 0.75,
+   "dt": 0.016,
+   "e": 0.5,
+   "g": -9.81
+  },
+  {
+   "px": 3.0,
+   "py": 3.0,
+   "vx": -90.0,
+   "vy": -90.0,
+   "cx": 2.0,
+   "cy": 2.1,
+   "r": 0.4,
+   "dt": 0.016,
+   "e": 1.0,
+   "g": -9.81
+  },
+  {
+   "px": 0.0,
+   "py": 5.0,
+   "vx": 0.0,
+   "vy": -200.0,
+   "cx": 0.1,
+   "cy": 3.0,
+   "r": 0.6,
+   "dt": 0.016,
+   "e": 0.3,
+   "g": -9.81
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.mul",
+   "args": [
+    "$in.vx",
+    "$in.dt"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.mul",
+   "args": [
+    "$in.vy",
+    "$in.dt"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:physics.ray_circle",
+   "args": [
+    "$in.px",
+    "$in.py",
+    "$s1",
+    "$s2",
+    "$in.cx",
+    "$in.cy",
+    "$in.r"
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.mul",
+   "args": [
+    "$s1",
+    "$s3"
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.add",
+   "args": [
+    "$in.px",
+    "$s4"
+   ]
+  },
+  {
+   "id": "s6",
+   "job": "xylem:math.mul",
+   "args": [
+    "$s2",
+    "$s3"
+   ]
+  },
+  {
+   "id": "s7",
+   "job": "xylem:math.add",
+   "args": [
+    "$in.py",
+    "$s6"
+   ]
+  },
+  {
+   "id": "s8",
+   "job": "xylem:math.sub",
+   "args": [
+    "$s5",
+    "$in.cx"
+   ]
+  },
+  {
+   "id": "s9",
+   "job": "xylem:math.sub",
+   "args": [
+    "$s7",
+    "$in.cy"
+   ]
+  },
+  {
+   "id": "s10",
+   "job": "xylem:math.normalize_2d",
+   "args": [
+    "$s8",
+    "$s9"
+   ]
+  },
+  {
+   "id": "s11",
+   "job": "xylem:math.reflect_2d",
+   "args": [
+    "$in.vx",
+    "$in.vy",
+    "$s10[0]",
+    "$s10[1]"
+   ]
+  },
+  {
+   "id": "s12",
+   "job": "xylem:math.mul",
+   "args": [
+    "$s11[0]",
+    "$in.e"
+   ]
+  },
+  {
+   "id": "s13",
+   "job": "xylem:math.mul",
+   "args": [
+    "$s11[1]",
+    "$in.e"
+   ]
+  },
+  {
+   "id": "s14",
+   "job": "xylem:physics.apply_gravity",
+   "args": [
+    "$s13",
+    "$in.g",
+    "$in.dt"
+   ]
+  }
+ ],
+ "output": [
+  "$s5",
+  "$s7",
+  "$s12",
+  "$s14"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ },
+ "case_guard": "every case must hit: 0 < s3 <= 1 (ray_circle returns -1.0 on a miss)",
+ "python_truth": [
+  [
+   0.5223337721883117,
+   0.052233377218831166,
+   -35.27146807100261,
+   -19.44227928997404
+  ],
+  [
+   -1.1886209185725707,
+   0.7971552296431427,
+   -52.075860542849554,
+   33.20626449526856
+  ],
+  [
+   2.328388218141501,
+   2.328388218141501,
+   115.69367454091886,
+   52.89936545908108
+  ],
+  [
+   0.0,
+   3.591607978309962,
+   -19.72026594366537,
+   56.50970666666667
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "java",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl",
+  "php"
+ ]
+}

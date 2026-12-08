@@ -1,0 +1,46 @@
+{
+ "id": "NEG-cycle",
+ "note": "Invalid on purpose (rule 1). s1 reads s3 and s3 reads s2 reads s1: the step feeds its own output chain. Every step is read, so the only error is the cycle.",
+ "inputs": [
+  "x"
+ ],
+ "cases": [
+  {
+   "x": 1.0
+  },
+  {
+   "x": -2.5
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.add",
+   "args": [
+    "$in.x",
+    "$s3"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.double",
+   "args": [
+    "$s1"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.inc",
+   "args": [
+    "$s2"
+   ]
+  }
+ ],
+ "output": [
+  "$s3"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ }
+}

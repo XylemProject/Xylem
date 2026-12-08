@@ -1,0 +1,271 @@
+{
+ "id": "C6-deep24",
+ "kind": "deep chain (24 steps, FFI accumulation stress)",
+ "description": "24 scalar steps; every function has C and Rust ports, so the pure-C and pure-Rust setups exist.",
+ "inputs": [
+  "x",
+  "t"
+ ],
+ "cases": [
+  {
+   "x": 0.0,
+   "t": 0.5
+  },
+  {
+   "x": 12.5,
+   "t": -1.0
+  },
+  {
+   "x": -30.0,
+   "t": 2.0
+  },
+  {
+   "x": 3.3,
+   "t": 0.0
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.damp",
+   "args": [
+    "$in.x",
+    10.0,
+    4.0,
+    0.016
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.approach",
+   "args": [
+    "$prev",
+    0.0,
+    0.25
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.mul",
+   "args": [
+    "$prev",
+    1.5
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.add",
+   "args": [
+    "$prev",
+    0.75
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.wrap_value",
+   "args": [
+    "$prev",
+    -5.0,
+    5.0
+   ]
+  },
+  {
+   "id": "s6",
+   "job": "xylem:math.inverse_lerp",
+   "args": [
+    -5.0,
+    5.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s7",
+   "job": "xylem:math.smoothstep01",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s8",
+   "job": "xylem:math.lerp",
+   "args": [
+    -2.0,
+    3.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s9",
+   "job": "xylem:math.hypot",
+   "args": [
+    "$prev",
+    1.25
+   ]
+  },
+  {
+   "id": "s10",
+   "job": "xylem:math.sqrt_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s11",
+   "job": "xylem:math.mix",
+   "args": [
+    "$prev",
+    "$in.t",
+    0.3
+   ]
+  },
+  {
+   "id": "s12",
+   "job": "xylem:physics.apply_gravity",
+   "args": [
+    "$prev",
+    -9.81,
+    0.016
+   ]
+  },
+  {
+   "id": "s13",
+   "job": "xylem:physics.apply_drag",
+   "args": [
+    "$prev",
+    0.5,
+    0.016
+   ]
+  },
+  {
+   "id": "s14",
+   "job": "xylem:math.remap_safe",
+   "args": [
+    "$prev",
+    -1.0,
+    4.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "id": "s15",
+   "job": "xylem:math.fract",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s16",
+   "job": "xylem:math.smoothstep01",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s17",
+   "job": "xylem:math.lerp",
+   "args": [
+    1.0,
+    9.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s18",
+   "job": "xylem:math.sqrt_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s19",
+   "job": "xylem:math.damp",
+   "args": [
+    "$prev",
+    2.0,
+    3.0,
+    0.016
+   ]
+  },
+  {
+   "id": "s20",
+   "job": "xylem:math.sub",
+   "args": [
+    "$prev",
+    0.5
+   ]
+  },
+  {
+   "id": "s21",
+   "job": "xylem:math.hypot",
+   "args": [
+    "$prev",
+    0.5
+   ]
+  },
+  {
+   "id": "s22",
+   "job": "xylem:math.mul",
+   "args": [
+    "$prev",
+    0.9
+   ]
+  },
+  {
+   "id": "s23",
+   "job": "xylem:math.approach",
+   "args": [
+    "$prev",
+    1.0,
+    0.05
+   ]
+  },
+  {
+   "id": "s24",
+   "job": "xylem:math.add",
+   "args": [
+    "$prev",
+    0.125
+   ]
+  }
+ ],
+ "output": [
+  "$s24"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ },
+ "python_truth": [
+  [
+   1.4386890671516412
+  ],
+  [
+   1.139935621318521
+  ],
+  [
+   1.5704429299827505
+  ],
+  [
+   1.4056206734619792
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "c",
+  "rust",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "java",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl"
+ ]
+}

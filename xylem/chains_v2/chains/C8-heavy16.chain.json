@@ -1,0 +1,201 @@
+{
+ "id": "C8-heavy16",
+ "kind": "work-dominated (16 trig/log ops)",
+ "description": "examples/chain_math_heavy.json; int literals made float, first literal (30) is now $in.x.",
+ "inputs": [
+  "x"
+ ],
+ "cases": [
+  {
+   "x": 30.0
+  },
+  {
+   "x": 45.0
+  },
+  {
+   "x": 10.0
+  },
+  {
+   "x": 75.0
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.sin_deg",
+   "args": [
+    "$in.x"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.acos_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.cos_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.asin_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.radians",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s6",
+   "job": "xylem:math.sinc",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s7",
+   "job": "xylem:math.hypot_safe",
+   "args": [
+    "$prev",
+    0.4
+   ]
+  },
+  {
+   "id": "s8",
+   "job": "xylem:math.smootherstep_safe",
+   "args": [
+    0.0,
+    2.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s9",
+   "job": "xylem:math.noise1_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s10",
+   "job": "xylem:math.hypot3",
+   "args": [
+    "$prev",
+    0.2,
+    0.3
+   ]
+  },
+  {
+   "id": "s11",
+   "job": "xylem:math.log1p",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s12",
+   "job": "xylem:math.expm1",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s13",
+   "job": "xylem:math.atan_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s14",
+   "job": "xylem:math.wrap_degrees_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s15",
+   "job": "xylem:math.triangle_wave_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s16",
+   "job": "xylem:math.saturate_safe",
+   "args": [
+    "$prev"
+   ]
+  }
+ ],
+ "output": [
+  "$s16"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-10
+ },
+ "tolerance_reason": "C8 only (task 2026-12-08-1230, Chasen 2026-12-08): the 16-step trig/log chain accumulates IEEE-754 rounding differences between glibc libm (Linux) and UCRT libm (Windows) at the ~1e-13 level. Absolute tolerance 1e-10 instead of per-platform expected values. Every other chain keeps the default comparison.",
+ "legacy_source": "examples/chain_math_heavy.json",
+ "legacy_mixed": [
+  "rust",
+  "rust",
+  "rust",
+  "rust",
+  "python",
+  "c",
+  "c",
+  "c",
+  "c",
+  "c",
+  "rust",
+  "rust",
+  "python",
+  "python",
+  "c",
+  "python"
+ ],
+ "python_truth": [
+  [
+   0.7857048088537795
+  ],
+  [
+   0.8268129597698248
+  ],
+  [
+   0.7832894491715479
+  ],
+  [
+   0.5176936468355962
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "c",
+  "rust",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "java",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl",
+  "php"
+ ]
+}

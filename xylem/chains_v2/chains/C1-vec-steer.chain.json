@@ -1,0 +1,125 @@
+{
+ "id": "C1-vec-steer",
+ "kind": "short vector math",
+ "description": "Steer toward a direction: normalize, rotate, dot against facing, map to 0..1, smooth.",
+ "inputs": [
+  "dx",
+  "dy",
+  "angle",
+  "fx",
+  "fy"
+ ],
+ "cases": [
+  {
+   "dx": 3.0,
+   "dy": 4.0,
+   "angle": 0.5,
+   "fx": 1.0,
+   "fy": 0.0
+  },
+  {
+   "dx": -2.0,
+   "dy": 0.5,
+   "angle": -1.2,
+   "fx": 0.0,
+   "fy": 1.0
+  },
+  {
+   "dx": 0.25,
+   "dy": -7.0,
+   "angle": 2.9,
+   "fx": 0.6,
+   "fy": 0.8
+  },
+  {
+   "dx": 10.0,
+   "dy": 10.0,
+   "angle": 0.0,
+   "fx": -0.7071067811865476,
+   "fy": 0.7071067811865476
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.normalize_2d",
+   "args": [
+    "$in.dx",
+    "$in.dy"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.rotate_vector_2d",
+   "args": [
+    "$prev[0]",
+    "$prev[1]",
+    "$in.angle"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.dot_2d",
+   "args": [
+    "$prev[0]",
+    "$prev[1]",
+    "$in.fx",
+    "$in.fy"
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.inverse_lerp",
+   "args": [
+    -1.0,
+    1.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.smoothstep01",
+   "args": [
+    "$prev"
+   ]
+  }
+ ],
+ "output": [
+  "$s5"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ },
+ "python_truth": [
+  [
+   0.6065256382689592
+  ],
+  [
+   0.999953261373289
+  ],
+  [
+   0.9935494489319285
+  ],
+  [
+   0.5
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "java",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl",
+  "php"
+ ]
+}

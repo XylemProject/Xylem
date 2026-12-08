@@ -1,0 +1,200 @@
+{
+ "id": "C7-cheap16",
+ "kind": "handoff-dominated (16 trivial ops)",
+ "description": "examples/chain_cheap.json; int literals made float, first literal (2) is now $in.x.",
+ "inputs": [
+  "x"
+ ],
+ "cases": [
+  {
+   "x": 2.0
+  },
+  {
+   "x": -1.5
+  },
+  {
+   "x": 100.0
+  },
+  {
+   "x": 0.25
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.inc",
+   "args": [
+    "$in.x"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.double",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.add",
+   "args": [
+    "$prev",
+    1.0
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.mul",
+   "args": [
+    "$prev",
+    3.0
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.half",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s6",
+   "job": "xylem:math.sub",
+   "args": [
+    "$prev",
+    2.0
+   ]
+  },
+  {
+   "id": "s7",
+   "job": "xylem:math.dec",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s8",
+   "job": "xylem:math.negate",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s9",
+   "job": "xylem:math.inc",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s10",
+   "job": "xylem:math.double",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s11",
+   "job": "xylem:math.add",
+   "args": [
+    "$prev",
+    4.0
+   ]
+  },
+  {
+   "id": "s12",
+   "job": "xylem:math.mul",
+   "args": [
+    "$prev",
+    0.5
+   ]
+  },
+  {
+   "id": "s13",
+   "job": "xylem:math.half",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s14",
+   "job": "xylem:math.sub",
+   "args": [
+    "$prev",
+    1.0
+   ]
+  },
+  {
+   "id": "s15",
+   "job": "xylem:math.dec",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s16",
+   "job": "xylem:math.inc",
+   "args": [
+    "$prev"
+   ]
+  }
+ ],
+ "output": [
+  "$s16"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ },
+ "legacy_source": "examples/chain_cheap.json",
+ "legacy_mixed": [
+  "python",
+  "c",
+  "rust",
+  "c",
+  "python",
+  "rust",
+  "c",
+  "python",
+  "c",
+  "rust",
+  "python",
+  "c",
+  "rust",
+  "python",
+  "c",
+  "rust"
+ ],
+ "python_truth": [
+  [
+   -3.25
+  ],
+  [
+   2.0
+  ],
+  [
+   -150.25
+  ],
+  [
+   -0.625
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "c",
+  "rust",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl",
+  "php"
+ ]
+}

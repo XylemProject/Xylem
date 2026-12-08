@@ -1,0 +1,113 @@
+{
+ "id": "C2-scalar-short",
+ "kind": "short scalar math",
+ "description": "Damp toward a target, cap the step, normalise into 0..1, smooth, scale to 0..255.",
+ "inputs": [
+  "x",
+  "target"
+ ],
+ "cases": [
+  {
+   "x": 0.0,
+   "target": 8.0
+  },
+  {
+   "x": -9.5,
+   "target": 3.25
+  },
+  {
+   "x": 7.0,
+   "target": -7.0
+  },
+  {
+   "x": 1.5,
+   "target": 1.75
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.damp",
+   "args": [
+    "$in.x",
+    "$in.target",
+    6.0,
+    0.016
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.approach",
+   "args": [
+    "$prev",
+    "$in.target",
+    0.1
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.inverse_lerp",
+   "args": [
+    -10.0,
+    10.0,
+    "$prev"
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.smoothstep01",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.lerp",
+   "args": [
+    0.0,
+    255.0,
+    "$prev"
+   ]
+  }
+ ],
+ "output": [
+  "$s5"
+ ],
+ "tolerance": {
+  "rel": 1e-12,
+  "abs": 1e-12
+ },
+ "python_truth": [
+  [
+   143.38075185666068
+  ],
+  [
+   5.620179891445292
+  ],
+  [
+   223.64692053999883
+  ],
+  [
+   158.26517140952393
+  ]
+ ],
+ "pure_setups_with_ports": [
+  "python",
+  "c",
+  "rust",
+  "cpp",
+  "zig",
+  "nim",
+  "go",
+  "java",
+  "kotlin",
+  "javascript",
+  "typescript",
+  "julia",
+  "dart",
+  "lua",
+  "ruby",
+  "perl",
+  "php"
+ ]
+}

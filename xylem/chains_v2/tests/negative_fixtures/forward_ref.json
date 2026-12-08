@@ -1,0 +1,47 @@
+{
+ "id": "NEG-forward-ref",
+ "note": "Invalid on purpose (rule 1). s1 reads s2, which is declared after it. No cycle, no dead step: the only error is the forward ref.",
+ "inputs": [
+  "x"
+ ],
+ "cases": [
+  {
+   "x": 1.0
+  },
+  {
+   "x": -2.5
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.add",
+   "args": [
+    "$in.x",
+    "$s2"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.mul",
+   "args": [
+    "$in.x",
+    2.0
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.inc",
+   "args": [
+    "$s1"
+   ]
+  }
+ ],
+ "output": [
+  "$s3"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ }
+}

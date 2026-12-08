@@ -1,0 +1,47 @@
+{
+ "id": "NEG-dead-step",
+ "note": "Invalid on purpose (rule 3). s1 is computed but nothing reads it and it is not in output. Refs are otherwise all backward.",
+ "inputs": [
+  "x"
+ ],
+ "cases": [
+  {
+   "x": 1.0
+  },
+  {
+   "x": -2.5
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.mul",
+   "args": [
+    "$in.x",
+    2.0
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.add",
+   "args": [
+    "$in.x",
+    1.0
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.inc",
+   "args": [
+    "$s2"
+   ]
+  }
+ ],
+ "output": [
+  "$s3"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-12
+ }
+}
