@@ -389,12 +389,13 @@ def artifact(setup: Setup, plan: G.ChainPlan, trace: bool = False) -> G.Artifact
     return a
 
 
-def build(a: G.Artifact, harness: str | None = None, build_dir=None) -> D.PipeTarget:
-    """Build native segment libraries, then the host harness program; returns an unstarted PipeTarget."""
+def build(a: G.Artifact, harness: str | None = None, build_dir=None, pool: str = D.TIMING_POOL) -> D.PipeTarget:
+    """Build native segment libraries, then the host harness program; returns an unstarted PipeTarget.
+    pool: D.TIMING_POOL (serial, pinned; timing) or D.CORRECTNESS_POOL (unpinned, up to 3 at once; untimed checks)."""
     libs = {lg: NS.build(lg, files) for lg, files in a.native}
     sources = {name: NS.substitute(text, libs) for name, text in a.sources.items()}
     t = LG.target(a.backend, sources=sources, fn=a.fn, arity=a.arity, nout=a.nout, harness=harness,
-                  build_dir=build_dir)
+                  build_dir=build_dir, pool=pool)
     if a.extra_flags:
         if a.backend != "typescript" or t.cmd[1] != "run":
             raise ValueError(f"extra runtime flags only supported for the Deno host, not {a.backend}")
@@ -441,7 +442,7 @@ def integrity(setup: Setup, plan: G.ChainPlan, trace: bool = True, harness: str 
     t0 = time.perf_counter()
     try:
         want = expected_for(plan, a.outputs)
-        with build(a, harness=harness) as t:
+        with build(a, harness=harness, pool=D.CORRECTNESS_POOL) as t:  # untimed check: correctness pool
             t.set_cases(plan.cases())
             got = [t.call(i) for i in range(len(want))]
         bad = []
@@ -481,7 +482,7 @@ def time_setup(setup: Setup, plan: G.ChainPlan, cfg: D.Config | None = None, bas
     cfg = cfg or D.Config()
     a = artifact(setup, plan)
     policy = D.POLICY[a.backend]
-    with build(a) as t:
+    with build(a, pool=D.TIMING_POOL) as t:  # timed: the serial, pinned timing pool
         row = D.measure(t, plan.cases(), policy, cfg, function=setup.id, expected=expected_for(plan, a.outputs),
                         tol=plan.spec.tolerance, log=log)
     row.job, row.sweep_id = plan.spec.id, sweep_id

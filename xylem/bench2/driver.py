@@ -269,23 +269,67 @@ class HarnessError(RuntimeError):
     pass
 
 
+# Harness pools (Chasen 2026-12-08, task 2026-12-08-1625). Two separate pools of harness processes:
+#   TIMING_POOL       exactly 1 live timing harness at a time, pinned to pin_choice() (children inherit that CPU;
+#                     chains_v2/child_pinning.py repairs any that don't). A second timing harness while one is live
+#                     is an error, not a wait: timing is serial.
+#   CORRECTNESS_POOL  up to CORRECTNESS_SLOTS live harnesses at once, unpinned, for untimed pre-timing checks
+#                     (chains_v2.runner.integrity). Extra starts wait for a slot.
+# The pools have separate slots, so a correctness harness never takes or blocks the timing slot and vice versa.
+# The child process gets XYLEM_HARNESS_POOL=<pool>, which picks the matching hasher/harness_pool.py pool inside it.
+TIMING_POOL = "timing"
+CORRECTNESS_POOL = "correctness"
+CORRECTNESS_SLOTS = 3
+_POOL_SLOTS = {TIMING_POOL: threading.BoundedSemaphore(1),
+               CORRECTNESS_POOL: threading.BoundedSemaphore(CORRECTNESS_SLOTS)}
+
+
 class PipeTarget:
-    """One harness process = one function on one backend (fresh process per file, v2 §6)."""
+    """One harness process = one function on one backend (fresh process per file, v2 §6).
+
+    pool: TIMING_POOL (default: bench2 is the timing driver) or CORRECTNESS_POOL; see _POOL_SLOTS above."""
 
     def __init__(self, backend: str, cmd: list, cwd: str | None = None, label: str = "", env: dict | None = None,
-                 log_path: str | None = None, timeout_s: float = 600.0):
+                 log_path: str | None = None, timeout_s: float = 600.0, pool: str = TIMING_POOL):
+        if pool not in _POOL_SLOTS:
+            raise ValueError(f"pool must be {TIMING_POOL!r} or {CORRECTNESS_POOL!r}, not {pool!r}")
         self.backend, self.cmd, self.cwd, self.label = backend, cmd, cwd, label or backend
         self.env, self.log_path, self.timeout_s = env, log_path, timeout_s
+        self.pool = pool
         self.proc = None
+        self.pinned_cpu = None
+        self._slot = False
         self._q: queue.Queue = queue.Queue()
         self._log = None
 
+    def _take_slot(self):
+        sem = _POOL_SLOTS[self.pool]
+        if self.pool == TIMING_POOL:
+            if not sem.acquire(blocking=False):
+                raise HarnessError(f"{self.label}: another timing harness is live (timing pool is serial, 1 at a time)")
+        else:
+            sem.acquire()
+        self._slot = True
+
+    def _free_slot(self):
+        if self._slot:
+            self._slot = False
+            _POOL_SLOTS[self.pool].release()
+
     def start(self):
-        self._log = open(self.log_path, "ab") if self.log_path else subprocess.DEVNULL
-        self.proc = subprocess.Popen(self.cmd, cwd=self.cwd, env=self.env, stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=self._log, bufsize=0)
+        self._take_slot()
+        try:
+            self._log = open(self.log_path, "ab") if self.log_path else subprocess.DEVNULL
+            env = dict(self.env if self.env is not None else os.environ, XYLEM_HARNESS_POOL=self.pool)
+            self.proc = subprocess.Popen(self.cmd, cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=self._log, bufsize=0)
+        except BaseException:
+            if self._log not in (None, subprocess.DEVNULL):
+                self._log.close()
+            self._free_slot()
+            raise
         self.pinned_cpu = None
-        if os.environ.get("XYLEM_BENCH2_NOPIN") != "1":
+        if self.pool == TIMING_POOL and os.environ.get("XYLEM_BENCH2_NOPIN") != "1":
             cpu = pin_choice()
             if pin_process(self.proc.pid, cpu):
                 self.pinned_cpu = cpu
@@ -348,6 +392,12 @@ class PipeTarget:
                 self.proc.kill()
 
     def close(self):
+        try:
+            self._close_process()
+        finally:
+            self._free_slot()  # the pool slot comes back even if shutdown fails
+
+    def _close_process(self):
         if self.proc and self.proc.poll() is None:
             try:
                 self._send("quit\n")

@@ -25,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .driver import PipeTarget
+from .driver import TIMING_POOL, PipeTarget
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BACKENDS_DIR = REPO_ROOT / "xylem" / "backends"
@@ -300,8 +300,10 @@ HARNESS_FILE = {"nim": "bench2_harness.nim", "go": "bench2_harness.go", "java": 
 
 def target(backend: str, port: str | None = None, fn: str | None = None, arity: int = 1, fixture: str | None = None,
            body: str | None = None, nout: int = 1, build_dir=None, sources: dict | None = None,
-           harness: str | None = None) -> PipeTarget:
+           harness: str | None = None, pool: str = TIMING_POOL) -> PipeTarget:
     """An unstarted PipeTarget for one function (port+fn) or one bench fixture ("identity" | "light" | "heavy").
+
+    pool: driver.TIMING_POOL (default; serial, pinned) or driver.CORRECTNESS_POOL (untimed checks, unpinned).
 
     sources: generated build files supplied whole by a caller (the chain generators), instead of port + default glue.
       Compiled backends use the same file names as the default glue (glue.c, glue.cpp, lib.rs, main.zig, main.nim,
@@ -333,7 +335,7 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
         logs = build_dir / backend
         logs.mkdir(parents=True, exist_ok=True)
         return PipeTarget(backend, base + [str(harness), sel, fname, str(arity)], label=label,
-                          log_path=str(logs / "harness.stderr.log"))
+                          log_path=str(logs / "harness.stderr.log"), pool=pool)
 
     fname = FIXTURE_FN[fixture] if fixture else fn
     port_text = Path(port).read_text(encoding="utf-8") if port else ""
@@ -359,4 +361,4 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
             (work / name).write_text(text, encoding="utf-8", newline="\n")
         cmd = _build(backend, work, files)
         stamp.write_text(json.dumps(cmd), encoding="utf-8")
-    return PipeTarget(backend, cmd, cwd=str(work), label=label, log_path=str(work / "harness.stderr.log"))
+    return PipeTarget(backend, cmd, cwd=str(work), label=label, log_path=str(work / "harness.stderr.log"), pool=pool)

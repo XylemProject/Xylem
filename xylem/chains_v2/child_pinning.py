@@ -8,7 +8,9 @@ scheduler noise, not OS variance.
 How (Windows; a no-op elsewhere, and when XYLEM_BENCH2_NOPIN=1, which also unpins the parent):
   pin_self()       at import of the generated P5-today module, BEFORE any backend loads. The harness pins itself to
                    the driver's CPU, so every child it starts afterwards inherits that affinity. That includes a
-                   harness the pool evicts and restarts mid-run (hasher/harness_pool.py).
+                   harness the pool evicts and restarts mid-run (hasher/harness_pool.py). It also gives the timing
+                   pool (harness_pool.TIMING) a pinner, so a harness that pool starts later gets the same CPU and
+                   High priority right away (priority is not inherited).
   pin_children()   after the loads: walks every live descendant and applies the same CPU + High priority (affinity
                    is inherited, priority class is not). Returns one record per descendant, so it's checkable.
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 import os
 
 from ..bench2 import driver as D
+from ..hasher import harness_pool
 
 NOTE = "pinned serial dispatch, not real-world parallel (host + every child process on one CPU)"
 
@@ -36,7 +39,10 @@ def pin_self() -> int | None:
     cpu = target_cpu()
     if cpu is None:
         return None
-    return cpu if D.pin_process(os.getpid(), cpu) else None
+    if not D.pin_process(os.getpid(), cpu):
+        return None
+    harness_pool.TIMING.set_pinner(lambda pid: D.pin_process(pid, cpu))
+    return cpu
 
 
 def _process_table() -> list:
