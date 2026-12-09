@@ -142,6 +142,15 @@ def native_for(job: str, order=NATIVE_FALLBACK) -> str | None:
 # --------------------------------------------------------------------------------------------------------------
 # setups
 
+# Pipe-step cap per route, timing pool only (task 2026-12-08-2115, Chasen 2026-12-08). A route that needs more than
+# DEFAULT_PIPE_STEP_CAP cross-process pipe steps is refused by time_setup() and flagged for architectural review:
+# it would thrash child-process restarts inside the timed loop, and chunk-aware routing should avoid it. P5-today is
+# exempt (None = unlimited). It is the uncapped status-quo baseline, and those restarts are part of what it measures.
+# The override is keyed by pattern so it survives sweep plan.json round-trips, which don't store the field.
+DEFAULT_PIPE_STEP_CAP = 3
+PIPE_STEP_CAP = {"P5-today": None}
+_PATTERN_DEFAULT = object()
+
 
 @dataclass
 class Setup:
@@ -152,6 +161,12 @@ class Setup:
     abi: str = ""  # "" | "ctypes-sbv" | "deno-sbv" | "deno-outptr" | "cpp-fnptr"
     notes: list = field(default_factory=list)
     incomplete: str = ""  # non-empty: listed so the gap is visible, but never built or timed (the reason)
+    # max cross-process pipe steps when timed; None = unlimited. Default: PIPE_STEP_CAP for the pattern, else 3.
+    pipe_step_cap: int | None = _PATTERN_DEFAULT  # type: ignore[assignment]
+
+    def __post_init__(self):
+        if self.pipe_step_cap is _PATTERN_DEFAULT:
+            self.pipe_step_cap = PIPE_STEP_CAP.get(self.pattern, DEFAULT_PIPE_STEP_CAP)
 
     @property
     def id(self) -> str:
@@ -189,6 +204,31 @@ def handoffs(setup: Setup, plan: G.ChainPlan) -> dict:
         unit = [seg_of.get(s.sid, "host") for s in plan.steps]
     h["H0"] = sum(1 for a, b in zip(unit, unit[1:]) if a == b)
     return dict(h)
+
+
+def pipe_steps(setup: Setup) -> int:
+    """Steps of this route that dispatch through a cross-process pipe. In P5-today, that is every step outside
+    Python that today's registry doesn't load in-process (H3). In the generated-host patterns, it is any non-host
+    step whose language has no in-process segment (NS.SEG_LANGS); today's generators never produce one. P1/P1n: 0."""
+    if setup.pattern == "P5-today":
+        return sum(1 for lg in setup.langs if lg != "python" and lg not in p5_today.IN_PROCESS)
+    if setup.pattern in ("P1", "P1n"):
+        return 0
+    return sum(1 for lg in setup.langs if lg != setup.host and lg not in NS.SEG_LANGS)
+
+
+class PipeStepCapExceeded(RuntimeError):
+    """A route needs more pipe steps than its pipe_step_cap allows in the timing pool: refused and flagged for
+    architectural review (chunk-aware routing should avoid it)."""
+
+
+def check_pipe_step_cap(setup: Setup) -> int:
+    """Number of pipe steps; raises PipeStepCapExceeded if the route's cap is set and exceeded."""
+    n = pipe_steps(setup)
+    if setup.pipe_step_cap is not None and n > setup.pipe_step_cap:
+        raise PipeStepCapExceeded(f"{setup.id}: {n} pipe steps > pipe_step_cap {setup.pipe_step_cap} "
+                                  f"(timing pool); flagged for architectural review")
+    return n
 
 
 def p1_setups(plan: G.ChainPlan) -> list:
@@ -297,7 +337,8 @@ def p5_setups(plan: G.ChainPlan, step_ns: dict, crossing: p5_routing.CrossingMod
     t = p5_routing.choose_greedy(plan, step_ns, cands)
     notes = gap_note + [f"excluded from candidates: {lg} ({why}); P5_TODAY_EXCLUSIONS.md" for lg, why in
                         sorted(excl.items())] + [p5_today.PIN_NOTE]
-    out.append(Setup(plan.spec.id, "P5-today", "python", tuple(t), "registry", notes))
+    # pipe_step_cap=None: the uncapped status-quo baseline (task 2026-12-08-2115; also PIPE_STEP_CAP's default)
+    out.append(Setup(plan.spec.id, "P5-today", "python", tuple(t), "registry", notes, pipe_step_cap=None))
     return out
 
 
@@ -476,9 +517,11 @@ def time_setup(setup: Setup, plan: G.ChainPlan, cfg: D.Config | None = None, bas
                sweep_id: str = "") -> D.Row:
     """Time one setup with bench2. The host harness's policy applies (P2 is timed by the Python harness, P3/P4 by
     Deno's). Correctness gate = Python truth with the chain's tolerance. `baseline`: the host backend's
-    driver.BackendBaseline (floor + canaries) for the floor/canary gates. Incomplete setups raise IncompleteSetup."""
+    driver.BackendBaseline (floor + canaries) for the floor/canary gates. Incomplete setups raise IncompleteSetup.
+    A route over its pipe_step_cap raises PipeStepCapExceeded before anything is built (timing pool only)."""
     if setup.incomplete:
         raise IncompleteSetup(f"{setup.id}: {setup.incomplete}")
+    check_pipe_step_cap(setup)
     cfg = cfg or D.Config()
     a = artifact(setup, plan)
     policy = D.POLICY[a.backend]
