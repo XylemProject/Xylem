@@ -1,0 +1,741 @@
+{
+ "id": "Cmix-mixed20",
+ "kind": "mixed-winner (no single language fastest at every step)",
+ "description": "Task 2026-12-10-0834 change 3. 20 steps chosen from jobs whose phase-1 per-step winner is clear (gate-eligible, above the noise floor, the fastest row overall, margin over runner-up > IQR sum): zig (trig / wrap / triangle / sinc / noise / hypot_safe), julia (acos_deg, asin_deg), cpp (spring_damper), rust (saturate_safe). Expected per-step winners (phase-1 evidence, to be re-measured on this chain before any routing claim): s1=zig s2=julia s3=zig s4=zig s5=julia s6=zig s7=cpp s8=zig s9=rust s10=zig s11=zig s12=julia s13=zig s14=zig s15=julia s16=zig s17=cpp s18=zig s19=rust s20=zig. 16 winner shifts. Not bundled in CHAIN_ORDER (the locked 8-chain set and phase-1 tooling are unchanged). Rationale and evidence: chains/Cmix_RATIONALE.md.",
+ "inputs": [
+  "x",
+  "ground",
+  "v0",
+  "k",
+  "damping",
+  "dt"
+ ],
+ "cases": [
+  {
+   "x": 30.0,
+   "ground": 0.0,
+   "v0": -4.0,
+   "k": 400.0,
+   "damping": 20.0,
+   "dt": 0.016
+  },
+  {
+   "x": 137.5,
+   "ground": 0.5,
+   "v0": 2.5,
+   "k": 900.0,
+   "damping": 35.0,
+   "dt": 0.016
+  },
+  {
+   "x": -71.25,
+   "ground": -1.0,
+   "v0": 0.0,
+   "k": 250.0,
+   "damping": 10.0,
+   "dt": 0.008
+  },
+  {
+   "x": 403.0,
+   "ground": 2.0,
+   "v0": -12.0,
+   "k": 600.0,
+   "damping": 25.0,
+   "dt": 0.012
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "job": "xylem:math.sin_deg",
+   "args": [
+    "$in.x"
+   ]
+  },
+  {
+   "id": "s2",
+   "job": "xylem:math.acos_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s3",
+   "job": "xylem:math.wrap_degrees_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s4",
+   "job": "xylem:math.sin_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s5",
+   "job": "xylem:math.asin_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s6",
+   "job": "xylem:math.hypot_safe",
+   "args": [
+    "$prev",
+    0.4
+   ]
+  },
+  {
+   "id": "s7",
+   "job": "xylem:physics.spring_damper",
+   "args": [
+    "$prev",
+    "$in.ground",
+    "$in.v0",
+    "$in.k",
+    "$in.damping",
+    "$in.dt"
+   ]
+  },
+  {
+   "id": "s8",
+   "job": "xylem:math.triangle_wave_safe",
+   "args": [
+    "$s7[0]"
+   ]
+  },
+  {
+   "id": "s9",
+   "job": "xylem:math.saturate_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s10",
+   "job": "xylem:math.sinc",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s11",
+   "job": "xylem:math.noise1_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s12",
+   "job": "xylem:math.acos_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s13",
+   "job": "xylem:math.wrap_degrees_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s14",
+   "job": "xylem:math.sin_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s15",
+   "job": "xylem:math.asin_deg",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s16",
+   "job": "xylem:math.hypot_safe",
+   "args": [
+    "$prev",
+    0.4
+   ]
+  },
+  {
+   "id": "s17",
+   "job": "xylem:physics.spring_damper",
+   "args": [
+    "$prev",
+    "$in.ground",
+    "$s7[1]",
+    "$in.k",
+    "$in.damping",
+    "$in.dt"
+   ]
+  },
+  {
+   "id": "s18",
+   "job": "xylem:math.triangle_wave_safe",
+   "args": [
+    "$s17[0]"
+   ]
+  },
+  {
+   "id": "s19",
+   "job": "xylem:math.saturate_safe",
+   "args": [
+    "$prev"
+   ]
+  },
+  {
+   "id": "s20",
+   "job": "xylem:math.sinc",
+   "args": [
+    "$prev"
+   ]
+  }
+ ],
+ "output": [
+  "$s20",
+  "$s17[1]"
+ ],
+ "tolerance": {
+  "rel": 1e-09,
+  "abs": 1e-10
+ },
+ "tolerance_reason": "libm: sin/acos/asin/hypot/sinc results may differ between C runtimes at ~1e-13 (same reason and value as C8-heavy16's named libm tolerance); every other chain stays at abs 1e-12.",
+ "expected_step_winners": [
+  "zig",
+  "julia",
+  "zig",
+  "zig",
+  "julia",
+  "zig",
+  "cpp",
+  "zig",
+  "rust",
+  "zig",
+  "zig",
+  "julia",
+  "zig",
+  "zig",
+  "julia",
+  "zig",
+  "cpp",
+  "zig",
+  "rust",
+  "zig"
+ ],
+ "expected_winner_shifts": 16,
+ "python_truth": [
+  [
+   0.9887914694194869,
+   -641.4261928710084
+  ],
+  [
+   0.989700064806757,
+   -1146.4544350984793
+  ],
+  [
+   0.9656582801871549,
+   -159.35380787807335
+  ],
+  [
+   0.9178626885701886,
+   -643.6602298872999
+  ]
+ ],
+ "python_truth_trace": [
+  {
+   "inputs": {
+    "x": 30.0,
+    "ground": 0.0,
+    "v0": -4.0,
+    "k": 400.0,
+    "damping": 20.0,
+    "dt": 0.016
+   },
+   "output": [
+    0.9887914694194869,
+    -641.4261928710084
+   ],
+   "trace": [
+    [
+     "s1",
+     0.49999999999999994,
+     "float"
+    ],
+    [
+     "s2",
+     60.00000000000001,
+     "float"
+    ],
+    [
+     "s3",
+     60.0,
+     "float"
+    ],
+    [
+     "s4",
+     0.8660254037844386,
+     "float"
+    ],
+    [
+     "s5",
+     59.99999999999999,
+     "float"
+    ],
+    [
+     "s6",
+     60.00133331851884,
+     "float"
+    ],
+    [
+     "s7",
+     [
+      53.81367678670251,
+      -386.7285332385206
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s8",
+     0.3726464265949829,
+     "float"
+    ],
+    [
+     "s9",
+     0.3726464265949829,
+     "float"
+    ],
+    [
+     "s10",
+     0.9770159397338195,
+     "float"
+    ],
+    [
+     "s11",
+     0.5130681840288301,
+     "float"
+    ],
+    [
+     "s12",
+     59.13158308007584,
+     "float"
+    ],
+    [
+     "s13",
+     59.13158308007584,
+     "float"
+    ],
+    [
+     "s14",
+     0.8583478540413313,
+     "float"
+    ],
+    [
+     "s15",
+     59.13158308007584,
+     "float"
+    ],
+    [
+     "s16",
+     59.13293597950225,
+     "float"
+    ],
+    [
+     "s17",
+     [
+      48.87011689356611,
+      -641.4261928710084
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s18",
+     0.259766212867774,
+     "float"
+    ],
+    [
+     "s19",
+     0.259766212867774,
+     "float"
+    ],
+    [
+     "s20",
+     0.9887914694194869,
+     "float"
+    ]
+   ]
+  },
+  {
+   "inputs": {
+    "x": 137.5,
+    "ground": 0.5,
+    "v0": 2.5,
+    "k": 900.0,
+    "damping": 35.0,
+    "dt": 0.016
+   },
+   "output": [
+    0.989700064806757,
+    -1146.4544350984793
+   ],
+   "trace": [
+    [
+     "s1",
+     0.6755902076156604,
+     "float"
+    ],
+    [
+     "s2",
+     47.49999999999999,
+     "float"
+    ],
+    [
+     "s3",
+     47.5,
+     "float"
+    ],
+    [
+     "s4",
+     0.7372773368101241,
+     "float"
+    ],
+    [
+     "s5",
+     47.5,
+     "float"
+    ],
+    [
+     "s6",
+     47.501684180668796,
+     "float"
+    ],
+    [
+     "s7",
+     [
+      36.69009614544271,
+      -675.7242522016306
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s8",
+     0.6198077091145819,
+     "float"
+    ],
+    [
+     "s9",
+     0.6198077091145819,
+     "float"
+    ],
+    [
+     "s10",
+     0.9371917125989063,
+     "float"
+    ],
+    [
+     "s11",
+     0.5080433191180521,
+     "float"
+    ],
+    [
+     "s12",
+     59.46641611596903,
+     "float"
+    ],
+    [
+     "s13",
+     59.466416115969025,
+     "float"
+    ],
+    [
+     "s14",
+     0.8613315191606034,
+     "float"
+    ],
+    [
+     "s15",
+     59.46641611596902,
+     "float"
+    ],
+    [
+     "s16",
+     59.46776139790012,
+     "float"
+    ],
+    [
+     "s17",
+     [
+      41.12449043632445,
+      -1146.4544350984793
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s18",
+     0.24898087264890023,
+     "float"
+    ],
+    [
+     "s19",
+     0.24898087264890023,
+     "float"
+    ],
+    [
+     "s20",
+     0.989700064806757,
+     "float"
+    ]
+   ]
+  },
+  {
+   "inputs": {
+    "x": -71.25,
+    "ground": -1.0,
+    "v0": 0.0,
+    "k": 250.0,
+    "damping": 10.0,
+    "dt": 0.008
+   },
+   "output": [
+    0.9656582801871549,
+    -159.35380787807335
+   ],
+   "trace": [
+    [
+     "s1",
+     -0.9469301294951056,
+     "float"
+    ],
+    [
+     "s2",
+     161.25,
+     "float"
+    ],
+    [
+     "s3",
+     161.25,
+     "float"
+    ],
+    [
+     "s4",
+     0.32143946530316175,
+     "float"
+    ],
+    [
+     "s5",
+     18.75000000000001,
+     "float"
+    ],
+    [
+     "s6",
+     18.75426618132526,
+     "float"
+    ],
+    [
+     "s7",
+     [
+      18.438197922424056,
+      -39.50853236265052
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s8",
+     0.876395844848112,
+     "float"
+    ],
+    [
+     "s9",
+     0.876395844848112,
+     "float"
+    ],
+    [
+     "s10",
+     0.8768155290679275,
+     "float"
+    ],
+    [
+     "s11",
+     0.49239839232670357,
+     "float"
+    ],
+    [
+     "s12",
+     60.50165678882737,
+     "float"
+    ],
+    [
+     "s13",
+     60.501656788827376,
+     "float"
+    ],
+    [
+     "s14",
+     0.8703699347025251,
+     "float"
+    ],
+    [
+     "s15",
+     60.50165678882737,
+     "float"
+    ],
+    [
+     "s16",
+     60.50297905221743,
+     "float"
+    ],
+    [
+     "s17",
+     [
+      59.22814858919284,
+      -159.35380787807335
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s18",
+     0.4562971783856824,
+     "float"
+    ],
+    [
+     "s19",
+     0.4562971783856824,
+     "float"
+    ],
+    [
+     "s20",
+     0.9656582801871549,
+     "float"
+    ]
+   ]
+  },
+  {
+   "inputs": {
+    "x": 403.0,
+    "ground": 2.0,
+    "v0": -12.0,
+    "k": 600.0,
+    "damping": 25.0,
+    "dt": 0.012
+   },
+   "output": [
+    0.9178626885701886,
+    -643.6602298872999
+   ],
+   "trace": [
+    [
+     "s1",
+     0.6819983600624986,
+     "float"
+    ],
+    [
+     "s2",
+     46.99999999999999,
+     "float"
+    ],
+    [
+     "s3",
+     47.0,
+     "float"
+    ],
+    [
+     "s4",
+     0.7313537016191705,
+     "float"
+    ],
+    [
+     "s5",
+     47.0,
+     "float"
+    ],
+    [
+     "s6",
+     47.001702096839004,
+     "float"
+    ],
+    [
+     "s7",
+     [
+      43.012755035672114,
+      -332.41225509724086
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s8",
+     0.02551007134422889,
+     "float"
+    ],
+    [
+     "s9",
+     0.02551007134422889,
+     "float"
+    ],
+    [
+     "s10",
+     0.9998915429057261,
+     "float"
+    ],
+    [
+     "s11",
+     0.5138700602459397,
+     "float"
+    ],
+    [
+     "s12",
+     59.078041891057254,
+     "float"
+    ],
+    [
+     "s13",
+     59.07804189105724,
+     "float"
+    ],
+    [
+     "s14",
+     0.8578680324984922,
+     "float"
+    ],
+    [
+     "s15",
+     59.07804189105725,
+     "float"
+    ],
+    [
+     "s16",
+     59.07939601655991,
+     "float"
+    ],
+    [
+     "s17",
+     [
+      51.355473257912315,
+      -643.6602298872999
+     ],
+     "tuple(float,float)"
+    ],
+    [
+     "s18",
+     0.7109465158246309,
+     "float"
+    ],
+    [
+     "s19",
+     0.7109465158246309,
+     "float"
+    ],
+    [
+     "s20",
+     0.9178626885701886,
+     "float"
+    ]
+   ]
+  }
+ ]
+}
