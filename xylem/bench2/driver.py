@@ -751,7 +751,7 @@ def run_backend(backend: str, port: str | None, fn: str | None, cases: list, cfg
         return base, skipped[3:]
     for fx in FIXTURES:
         try:
-            with langs.target(backend, fixture=fx, arity=1, build_dir=build_dir) as t:
+            with langs.target(backend, fixture=fx, arity=1, build_dir=build_dir, timeout_s=cfg.timeout_s) as t:
                 r = measure(t, FIXTURE_CASES, policy, cfg, function=f"xylem_bench_{fx}", log=log)
         except Exception as e:  # build failure etc.
             r = Row(function=f"xylem_bench_{fx}", backend=backend, result="error", detail=str(e)[:500])
@@ -767,7 +767,8 @@ def run_backend(backend: str, port: str | None, fn: str | None, cases: list, cfg
         r.floor_ns = base.floor_ns
     if port:
         try:
-            with langs.target(backend, port=port, fn=fn, arity=len(cases[0]), build_dir=build_dir) as t:
+            with langs.target(backend, port=port, fn=fn, arity=len(cases[0]), build_dir=build_dir,
+                              timeout_s=cfg.timeout_s) as t:
                 r = measure(t, cases, policy, cfg, function=fn, log=log,
                             expected=[[c[0] + 1.0] for c in cases] if fn and fn.startswith("inc") else None)
         except Exception as e:

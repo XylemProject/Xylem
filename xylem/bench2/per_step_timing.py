@@ -152,7 +152,8 @@ def measure_step(plan, sid: str, backend: str, session: Session) -> D.Row:
     try:
         iplan, _labels = isolated_plan(plan, sid)
         a = p1_pure.generate(iplan, backend)
-        with R.build(a, build_dir=session.build_dir, pool=D.TIMING_POOL) as t:  # timed: the timing pool only
+        with R.build(a, build_dir=session.build_dir, pool=D.TIMING_POOL,
+                     timeout_s=session.cfg.timeout_s) as t:  # timed: the timing pool only
             row = D.measure(t, iplan.cases(), D.POLICY[backend], session.cfg, function=label,
                             expected=iplan.expected(), tol=iplan.spec.tolerance, log=session.log)
     except Exception as e:  # noqa: BLE001

@@ -430,13 +430,15 @@ def artifact(setup: Setup, plan: G.ChainPlan, trace: bool = False) -> G.Artifact
     return a
 
 
-def build(a: G.Artifact, harness: str | None = None, build_dir=None, pool: str = D.TIMING_POOL) -> D.PipeTarget:
+def build(a: G.Artifact, harness: str | None = None, build_dir=None, pool: str = D.TIMING_POOL,
+          timeout_s: float | None = None) -> D.PipeTarget:
     """Build native segment libraries, then the host harness program; returns an unstarted PipeTarget.
-    pool: D.TIMING_POOL (serial, pinned; timing) or D.CORRECTNESS_POOL (unpinned, up to 3 at once; untimed checks)."""
+    pool: D.TIMING_POOL (serial, pinned; timing) or D.CORRECTNESS_POOL (unpinned, up to 3 at once; untimed checks).
+    timeout_s: harness reply timeout (timed callers pass their D.Config.timeout_s); None = PipeTarget's default."""
     libs = {lg: NS.build(lg, files) for lg, files in a.native}
     sources = {name: NS.substitute(text, libs) for name, text in a.sources.items()}
     t = LG.target(a.backend, sources=sources, fn=a.fn, arity=a.arity, nout=a.nout, harness=harness,
-                  build_dir=build_dir, pool=pool)
+                  build_dir=build_dir, pool=pool, timeout_s=timeout_s)
     if a.extra_flags:
         if a.backend != "typescript" or t.cmd[1] != "run":
             raise ValueError(f"extra runtime flags only supported for the Deno host, not {a.backend}")
@@ -525,7 +527,7 @@ def time_setup(setup: Setup, plan: G.ChainPlan, cfg: D.Config | None = None, bas
     cfg = cfg or D.Config()
     a = artifact(setup, plan)
     policy = D.POLICY[a.backend]
-    with build(a, pool=D.TIMING_POOL) as t:  # timed: the serial, pinned timing pool
+    with build(a, pool=D.TIMING_POOL, timeout_s=cfg.timeout_s) as t:  # timed: the serial, pinned timing pool
         row = D.measure(t, plan.cases(), policy, cfg, function=setup.id, expected=expected_for(plan, a.outputs),
                         tol=plan.spec.tolerance, log=log)
     row.job, row.sweep_id = plan.spec.id, sweep_id

@@ -300,10 +300,11 @@ HARNESS_FILE = {"nim": "bench2_harness.nim", "go": "bench2_harness.go", "java": 
 
 def target(backend: str, port: str | None = None, fn: str | None = None, arity: int = 1, fixture: str | None = None,
            body: str | None = None, nout: int = 1, build_dir=None, sources: dict | None = None,
-           harness: str | None = None, pool: str = TIMING_POOL) -> PipeTarget:
+           harness: str | None = None, pool: str = TIMING_POOL, timeout_s: float | None = None) -> PipeTarget:
     """An unstarted PipeTarget for one function (port+fn) or one bench fixture ("identity" | "light" | "heavy").
 
     pool: driver.TIMING_POOL (default; serial, pinned) or driver.CORRECTNESS_POOL (untimed checks, unpinned).
+    timeout_s: the harness reply timeout (callers pass driver.Config.timeout_s); None keeps PipeTarget's default.
 
     sources: generated build files supplied whole by a caller (the chain generators), instead of port + default glue.
       Compiled backends use the same file names as the default glue (glue.c, glue.cpp, lib.rs, main.zig, main.nim,
@@ -320,6 +321,7 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
         raise RuntimeError(f"no bench2 harness for {backend}: {harness}")
     build_dir = Path(build_dir or DEFAULT_BUILD)
     label = f"{backend}:{fixture or fn or 'sources'}"
+    tkw = {} if timeout_s is None else {"timeout_s": float(timeout_s)}
 
     if backend not in NATIVE_DLL | {"nim", "go", "java", "kotlin", "dart"}:  # load-at-start backends
         if sources:
@@ -335,7 +337,7 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
         logs = build_dir / backend
         logs.mkdir(parents=True, exist_ok=True)
         return PipeTarget(backend, base + [str(harness), sel, fname, str(arity)], label=label,
-                          log_path=str(logs / "harness.stderr.log"), pool=pool)
+                          log_path=str(logs / "harness.stderr.log"), pool=pool, **tkw)
 
     fname = FIXTURE_FN[fixture] if fixture else fn
     port_text = Path(port).read_text(encoding="utf-8") if port else ""
@@ -361,4 +363,5 @@ def target(backend: str, port: str | None = None, fn: str | None = None, arity: 
             (work / name).write_text(text, encoding="utf-8", newline="\n")
         cmd = _build(backend, work, files)
         stamp.write_text(json.dumps(cmd), encoding="utf-8")
-    return PipeTarget(backend, cmd, cwd=str(work), label=label, log_path=str(work / "harness.stderr.log"), pool=pool)
+    return PipeTarget(backend, cmd, cwd=str(work), label=label, log_path=str(work / "harness.stderr.log"), pool=pool,
+                      **tkw)

@@ -232,7 +232,7 @@ def measure_ladder(pair, w_in, w_out, n, mixed, cfg, log=print, build_dir=None) 
     a = ladder_artifact(pair, w_in, w_out, n, mixed)
     cs = cases(w_in)
     try:
-        with R.build(a, build_dir=build_dir, pool=D.TIMING_POOL) as t:  # timed: the serial, pinned timing pool
+        with R.build(a, build_dir=build_dir, pool=D.TIMING_POOL, timeout_s=cfg.timeout_s) as t:  # timed: timing pool
             row = D.measure(t, cs, D.POLICY[a.backend], cfg, function=a.setup_id, expected=expected(cs, w_out),
                             tol={"rel": 0.0, "abs": 0.0}, log=log)
     except Exception as e:  # noqa: BLE001  build failure: recorded, never raised
