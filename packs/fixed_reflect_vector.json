@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_reflect_vector",
+  "description": "Fixed reflect vector, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_reflect_vector",
+    "xylem:math.fixed_clamp"
+  ]
+}

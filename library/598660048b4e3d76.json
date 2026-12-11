@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "598660048b4e3d761432f2fd021d64f87d4b9826f97e6b0f0c81d72c91d2dbf9",
+  "short_id": "xylem-v1:598660048b4e3d76",
+  "hierarchical_name": "xylem:physics.fixed_ray_circle",
+  "job": "xylem:physics.fixed_ray_circle",
+  "language": "python",
+  "timing_us": 2.455,
+  "function_name": "fixed_ray_circle",
+  "category": "physics",
+  "intent": "Q16.16 ray vs circle, closest-approach form; returns (1.0, t) or (0, 0)",
+  "depends_on": [],
+  "source_file": "examples/fixed_ray_circle.py",
+  "normalized_length": 1520,
+  "tests_passed": 32,
+  "tests_total": 32,
+  "created_at": "2026-12-11T21:30:57.640896+00:00",
+  "updated_at": "2026-12-11T21:30:57.640913+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_ray_circle.py"
+  ]
+}

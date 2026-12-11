@@ -1,0 +1,8 @@
+{
+  "pack": "pack:physics.fixed_circle_circle",
+  "description": "Fixed circle circle, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:physics.fixed_circle_circle",
+    "xylem:math.fixed_clamp"
+  ]
+}

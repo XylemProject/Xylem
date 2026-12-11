@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_scale_column",
+  "description": "Fixed scale column, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_scale_column",
+    "xylem:math.fixed_clamp"
+  ]
+}

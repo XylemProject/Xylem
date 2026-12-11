@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "08253a3323cfc01f71c4a8acf0b07bf3d737591b8f2fed0183ab6acd902ddcb5",
+  "short_id": "xylem-v1:08253a3323cfc01f",
+  "hierarchical_name": "xylem:physics.fixed_ray_aabb",
+  "job": "xylem:physics.fixed_ray_aabb",
+  "language": "python",
+  "timing_us": 0.837,
+  "function_name": "fixed_ray_aabb",
+  "category": "physics",
+  "intent": "Q16.16 ray vs min/max box, exact slab method; returns (1.0, t_near) or (0, 0)",
+  "depends_on": [],
+  "source_file": "examples/fixed_ray_aabb.py",
+  "normalized_length": 1287,
+  "tests_passed": 32,
+  "tests_total": 32,
+  "created_at": "2026-12-11T21:30:57.271290+00:00",
+  "updated_at": "2026-12-11T21:30:57.271304+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_ray_aabb.py"
+  ]
+}

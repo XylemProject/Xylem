@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "a67713f6c1c45ae42927826f74d5632f38ba3f589208f9164f393ff681afc871",
+  "short_id": "xylem-v1:a67713f6c1c45ae4",
+  "hierarchical_name": "xylem:physics.fixed_point_in_aabb",
+  "job": "xylem:physics.fixed_point_in_aabb",
+  "language": "python",
+  "timing_us": 0.134,
+  "function_name": "fixed_point_in_aabb",
+  "category": "physics",
+  "intent": "Q16.16 point in min/max box, edges inclusive; returns 1.0 or 0",
+  "depends_on": [],
+  "source_file": "examples/fixed_point_in_aabb.py",
+  "normalized_length": 349,
+  "tests_passed": 26,
+  "tests_total": 26,
+  "created_at": "2026-12-11T21:30:58.010929+00:00",
+  "updated_at": "2026-12-11T21:30:58.010945+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_point_in_aabb.py"
+  ]
+}

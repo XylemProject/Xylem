@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "039e42fbc06d11171d40a5e94911eadc32361ce4a1148625bef28465bfb5830c",
+  "short_id": "xylem-v1:039e42fbc06d1117",
+  "hierarchical_name": "xylem:math.fixed_map_range",
+  "job": "xylem:math.fixed_map_range",
+  "language": "python",
+  "timing_us": 0.422,
+  "function_name": "fixed_map_range",
+  "category": "math",
+  "intent": "Map a Q16.16 value between ranges with one truncating multiply-divide; zero-width input returns out_min",
+  "depends_on": [],
+  "source_file": "examples/fixed_map_range.py",
+  "normalized_length": 822,
+  "tests_passed": 32,
+  "tests_total": 32,
+  "created_at": "2026-12-11T21:31:01.990674+00:00",
+  "updated_at": "2026-12-11T21:31:01.990692+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_map_range.py"
+  ]
+}

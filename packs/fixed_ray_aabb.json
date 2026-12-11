@@ -1,0 +1,8 @@
+{
+  "pack": "pack:physics.fixed_ray_aabb",
+  "description": "Fixed ray aabb, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:physics.fixed_ray_aabb",
+    "xylem:math.fixed_clamp"
+  ]
+}
