@@ -64,6 +64,7 @@ Add a backend in another language: see `ADDING_A_LANGUAGE.md`.
 ## Reference
 
 - `GOALS.md` — what works, what doesn't, how decisions were made
+- `docs/ROUTING_PHILOSOPHY.md` — how backends are chosen: per-function measurement, no static language rules
 - `ADDING_A_LANGUAGE.md` — how to add a backend in a new language
 - `CONTRIBUTING.md` — how to contribute
 - `CHANGELOG.md` — recent changes
