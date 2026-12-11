@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "8d5238d3142851169e006931ab74531739bfe254147ded07d1e0926e9d441c59",
+  "short_id": "xylem-v1:8d5238d314285116",
+  "hierarchical_name": "xylem:math.fixed_sin",
+  "job": "xylem:math.fixed_sin",
+  "language": "python",
+  "timing_us": 0.219,
+  "function_name": "fixed_sin",
+  "category": "math",
+  "intent": "Q16.16 sine of a Q16.16 radian angle, quarter-wave LUT with interpolation",
+  "depends_on": [],
+  "source_file": "examples/fixed_sin.py",
+  "normalized_length": 2467,
+  "tests_passed": 30,
+  "tests_total": 30,
+  "created_at": "2026-12-11T20:56:04.199607+00:00",
+  "updated_at": "2026-12-11T20:56:04.199616+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_sin.py"
+  ]
+}

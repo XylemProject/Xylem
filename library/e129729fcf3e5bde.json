@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "e129729fcf3e5bde783c42f52e6f76fed25ae4a21fbb5244bc3fd634df02d42e",
+  "short_id": "xylem-v1:e129729fcf3e5bde",
+  "hierarchical_name": "xylem:math.fixed_normalize2",
+  "job": "xylem:math.fixed_normalize2",
+  "language": "python",
+  "timing_us": 7.24,
+  "function_name": "fixed_normalize2",
+  "category": "math",
+  "intent": "Q16.16 2D unit vector; zero vector returns (0, 0)",
+  "depends_on": [],
+  "source_file": "examples/fixed_normalize2.py",
+  "normalized_length": 789,
+  "tests_passed": 27,
+  "tests_total": 27,
+  "created_at": "2026-12-11T20:56:06.624505+00:00",
+  "updated_at": "2026-12-11T20:56:06.624522+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_normalize2.py"
+  ]
+}

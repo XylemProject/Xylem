@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "2720819b9b55d829b5a513d54533e4d2a5b884d6af78ec04061202f39a035ce3",
+  "short_id": "xylem-v1:2720819b9b55d829",
+  "hierarchical_name": "xylem:math.fixed_sqrt",
+  "job": "xylem:math.fixed_sqrt",
+  "language": "python",
+  "timing_us": 2.697,
+  "function_name": "fixed_sqrt",
+  "category": "math",
+  "intent": "Q16.16 square root, floored, bit-by-bit integer root; negative returns 0",
+  "depends_on": [],
+  "source_file": "examples/fixed_sqrt.py",
+  "normalized_length": 493,
+  "tests_passed": 26,
+  "tests_total": 26,
+  "created_at": "2026-12-11T20:56:03.972365+00:00",
+  "updated_at": "2026-12-11T20:56:03.972376+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_sqrt.py"
+  ]
+}

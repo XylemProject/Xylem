@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "52483ff3d13c99da1ba84e45956096ae81361a1ec8f29dd36fe4b2af18190c20",
+  "short_id": "xylem-v1:52483ff3d13c99da",
+  "hierarchical_name": "xylem:math.fixed_clamp",
+  "job": "xylem:math.fixed_clamp",
+  "language": "python",
+  "timing_us": 0.046,
+  "function_name": "fixed_clamp",
+  "category": "math",
+  "intent": "Clamp a Q16.16 value to an inclusive range",
+  "depends_on": [],
+  "source_file": "examples/fixed_clamp.py",
+  "normalized_length": 237,
+  "tests_passed": 25,
+  "tests_total": 25,
+  "created_at": "2026-12-11T20:56:05.237979+00:00",
+  "updated_at": "2026-12-11T20:56:05.237988+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_clamp.py"
+  ]
+}

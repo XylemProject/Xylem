@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_lerp",
+  "description": "Fixed lerp, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_lerp",
+    "xylem:math.fixed_clamp"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "60bd4ec4ec6162d175ce1149d8c1cb8496cf22f0b98650cb78f1f2b69ce2af7f",
+  "short_id": "xylem-v1:60bd4ec4ec6162d1",
+  "hierarchical_name": "xylem:math.fixed_wrap_angle",
+  "job": "xylem:math.fixed_wrap_angle",
+  "language": "python",
+  "timing_us": 0.055,
+  "function_name": "fixed_wrap_angle",
+  "category": "math",
+  "intent": "Wrap a Q16.16 radian angle to [-pi, pi)",
+  "depends_on": [],
+  "source_file": "examples/fixed_wrap_angle.py",
+  "normalized_length": 257,
+  "tests_passed": 28,
+  "tests_total": 28,
+  "created_at": "2026-12-11T20:56:04.819716+00:00",
+  "updated_at": "2026-12-11T20:56:04.819724+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_wrap_angle.py"
+  ]
+}

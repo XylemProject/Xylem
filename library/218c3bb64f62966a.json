@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "218c3bb64f62966a8359e77e85b79a257b8588d11add8400ad27f4e33f34c36d",
+  "short_id": "xylem-v1:218c3bb64f62966a",
+  "hierarchical_name": "xylem:math.fixed_approach",
+  "job": "xylem:math.fixed_approach",
+  "language": "python",
+  "timing_us": 0.072,
+  "function_name": "fixed_approach",
+  "category": "math",
+  "intent": "Move a Q16.16 value toward a target by at most max_delta",
+  "depends_on": [],
+  "source_file": "examples/fixed_approach.py",
+  "normalized_length": 519,
+  "tests_passed": 26,
+  "tests_total": 26,
+  "created_at": "2026-12-11T20:56:05.029795+00:00",
+  "updated_at": "2026-12-11T20:56:05.029803+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_approach.py"
+  ]
+}

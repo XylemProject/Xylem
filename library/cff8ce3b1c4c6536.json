@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "cff8ce3b1c4c65360fdb398b6634e051dbd6eb125a5482ea10d06466902bbe3e",
+  "short_id": "xylem-v1:cff8ce3b1c4c6536",
+  "hierarchical_name": "xylem:math.fixed_dot2",
+  "job": "xylem:math.fixed_dot2",
+  "language": "python",
+  "timing_us": 0.148,
+  "function_name": "fixed_dot2",
+  "category": "math",
+  "intent": "Q16.16 2D dot product, saturated",
+  "depends_on": [],
+  "source_file": "examples/fixed_dot2.py",
+  "normalized_length": 393,
+  "tests_passed": 24,
+  "tests_total": 24,
+  "created_at": "2026-12-11T20:56:05.883977+00:00",
+  "updated_at": "2026-12-11T20:56:05.883986+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_dot2.py"
+  ]
+}

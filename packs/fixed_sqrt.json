@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_sqrt",
+  "description": "Fixed sqrt, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_sqrt",
+    "xylem:math.fixed_clamp"
+  ]
+}

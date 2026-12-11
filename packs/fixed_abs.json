@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_abs",
+  "description": "Fixed abs, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_abs",
+    "xylem:math.fixed_clamp"
+  ]
+}

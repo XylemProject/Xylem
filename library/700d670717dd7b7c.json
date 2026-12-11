@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "700d670717dd7b7c7b3931bf987df08c4d3d5f29152e7948ca8b4351b2925491",
+  "short_id": "xylem-v1:700d670717dd7b7c",
+  "hierarchical_name": "xylem:math.fixed_length2",
+  "job": "xylem:math.fixed_length2",
+  "language": "python",
+  "timing_us": 3.494,
+  "function_name": "fixed_length2",
+  "category": "math",
+  "intent": "Q16.16 2D vector length, floored, saturated",
+  "depends_on": [],
+  "source_file": "examples/fixed_length2.py",
+  "normalized_length": 513,
+  "tests_passed": 27,
+  "tests_total": 27,
+  "created_at": "2026-12-11T20:56:06.389179+00:00",
+  "updated_at": "2026-12-11T20:56:06.389199+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_length2.py"
+  ]
+}

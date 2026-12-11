@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "27d2ff771defe02e3f84a079e639d0651484ba7044a5aeb133fb1e3f8d54a0c8",
+  "short_id": "xylem-v1:27d2ff771defe02e",
+  "hierarchical_name": "xylem:math.fixed_mul",
+  "job": "xylem:math.fixed_mul",
+  "language": "python",
+  "timing_us": 0.097,
+  "function_name": "fixed_mul",
+  "category": "math",
+  "intent": "Q16.16 multiply, floored and saturated to int32",
+  "depends_on": [],
+  "source_file": "examples/fixed_mul.py",
+  "normalized_length": 317,
+  "tests_passed": 32,
+  "tests_total": 32,
+  "created_at": "2026-12-11T20:56:03.489353+00:00",
+  "updated_at": "2026-12-11T20:56:03.489363+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_mul.py"
+  ]
+}

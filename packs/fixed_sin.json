@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_sin",
+  "description": "Fixed sin, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_sin",
+    "xylem:math.fixed_clamp"
+  ]
+}

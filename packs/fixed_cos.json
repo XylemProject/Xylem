@@ -1,0 +1,8 @@
+{
+  "pack": "pack:math.fixed_cos",
+  "description": "Fixed cos, then fixed clamp. Order only. Parameters stay in the run file.",
+  "order": [
+    "xylem:math.fixed_cos",
+    "xylem:math.fixed_clamp"
+  ]
+}

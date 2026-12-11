@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "0512486b1e1fa2f0f587e913934bb9b12e1315bc5a1cd5c58509ca06c4cf2946",
+  "short_id": "xylem-v1:0512486b1e1fa2f0",
+  "hierarchical_name": "xylem:math.fixed_abs",
+  "job": "xylem:math.fixed_abs",
+  "language": "python",
+  "timing_us": 0.044,
+  "function_name": "fixed_abs",
+  "category": "math",
+  "intent": "Q16.16 absolute value, saturating at -32768.0",
+  "depends_on": [],
+  "source_file": "examples/fixed_abs.py",
+  "normalized_length": 288,
+  "tests_passed": 24,
+  "tests_total": 24,
+  "created_at": "2026-12-11T20:56:05.669995+00:00",
+  "updated_at": "2026-12-11T20:56:05.670004+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_abs.py"
+  ]
+}

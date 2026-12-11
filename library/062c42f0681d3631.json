@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "062c42f0681d3631ae119352e2ee21ff1a55f6eed85afa59cb759d77a127769d",
+  "short_id": "xylem-v1:062c42f0681d3631",
+  "hierarchical_name": "xylem:math.fixed_cross2",
+  "job": "xylem:math.fixed_cross2",
+  "language": "python",
+  "timing_us": 0.559,
+  "function_name": "fixed_cross2",
+  "category": "math",
+  "intent": "Q16.16 2D cross product z component, saturated",
+  "depends_on": [],
+  "source_file": "examples/fixed_cross2.py",
+  "normalized_length": 422,
+  "tests_passed": 24,
+  "tests_total": 24,
+  "created_at": "2026-12-11T20:56:06.102490+00:00",
+  "updated_at": "2026-12-11T20:56:06.102516+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_cross2.py"
+  ]
+}

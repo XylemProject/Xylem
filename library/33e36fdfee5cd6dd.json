@@ -1,0 +1,23 @@
+{
+  "version": "v1",
+  "content_hash": "33e36fdfee5cd6ddb2565b62451ea4c1757555c0a33c3998ae8683836143f3fb",
+  "short_id": "xylem-v1:33e36fdfee5cd6dd",
+  "hierarchical_name": "xylem:math.fixed_div",
+  "job": "xylem:math.fixed_div",
+  "language": "python",
+  "timing_us": 0.195,
+  "function_name": "fixed_div",
+  "category": "math",
+  "intent": "Q16.16 divide, truncated toward zero, saturated; divide by zero saturates by sign",
+  "depends_on": [],
+  "source_file": "examples/fixed_div.py",
+  "normalized_length": 545,
+  "tests_passed": 32,
+  "tests_total": 32,
+  "created_at": "2026-12-11T20:56:03.723644+00:00",
+  "updated_at": "2026-12-11T20:56:03.723654+00:00",
+  "status": "verified_basic",
+  "seen_sources": [
+    "examples/fixed_div.py"
+  ]
+}
